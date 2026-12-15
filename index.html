@@ -254,7 +254,7 @@ tr:hover td{background:var(--bg)}
     <div class="sidebar-brand">
       <div class="brand-logo">
         <div class="brand-icon"><i class="ti ti-printer" aria-hidden="true"></i></div>
-        <div><div class="brand-name">Print3D CRM</div><div class="brand-tagline">Atualizado 15/12/26 · v18</div></div>
+        <div><div class="brand-name">Print3D CRM</div><div class="brand-tagline">Atualizado 15/12/26 · v19</div></div>
       </div>
     </div>
     <nav class="sidebar-nav" aria-label="Menu principal">
@@ -3046,8 +3046,8 @@ function openEditEmbEtq(col,id){
 function saveEditEmbEtq(col,id){
   const it=S[col].find(x=>x.id===id);if(!it)return;
   it.nome=(document.getElementById('ee-nome')?.value||'').trim()||it.nome;
-  it.custo_unit=parseFloat(document.getElementById('ee-custo')?.value)??it.custo_unit;
-  it.qtd_estoque=parseInt(document.getElementById('ee-qtd')?.value)??it.qtd_estoque;
+  { const c=parseFloat(document.getElementById('ee-custo')?.value), q=parseInt(document.getElementById('ee-qtd')?.value);
+    if(!isNaN(c)) it.custo_unit=c; if(!isNaN(q)) it.qtd_estoque=q; }
   it.data=document.getElementById('eed')?.value||it.data||'';
   save();closeModalD();toast('Atualizado!');render();
 }
@@ -3644,7 +3644,85 @@ function delVenda(id){
 }
 
 // ── EDITAR PRODUÇÃO ──
+// ═══ v19 · EDITOR COMPLETO DE PRODUÇÃO (multicolor, estoque, filamento e agenda acompanham) ═══
+function prodRowsPorUn(p){
+  if(Array.isArray(p.filamentos)&&p.filamentos.length) return p.filamentos.map(r=>({filamento_id:r.filamento_id,gramas:r.gramas}));
+  return p.filamento_id?[{filamento_id:p.filamento_id,gramas:+(((p.gramasTotal||0)/(p.qtd||1))||p.gramas||0).toFixed(4)}]:[];
+}
+function epFilRow(fid,gr){
+  const box=document.getElementById('ep-fil-rows'); if(!box) return;
+  const opts=S.filamentos.map(f=>`<option value="${f.id}" ${f.id===fid?'selected':''}>${f.tipo} ${f.cor} — ${f.marca} (${f.peso_restante}g)</option>`).join('');
+  const d=document.createElement('div');
+  d.className='ep-fil-row'; d.style.cssText='display:grid;grid-template-columns:1fr 110px 32px;gap:6px;align-items:center;margin-bottom:6px';
+  d.innerHTML=`<select class="form-control ep-fsel"><option value="">Selecione...</option>${opts}</select>
+    <input class="form-control ep-fgr" type="number" min="0" step="0.01" placeholder="g/un" value="${gr||''}">
+    <button class="delete-btn" onclick="this.parentNode.remove()" style="height:34px;width:32px;padding:0">🗑️</button>`;
+  box.appendChild(d);
+}
 function editProducao(id){
+  const p=S.producao.find(x=>x.id===id); if(!p) return;
+  const sku=(typeof skuResolver==='function')?skuResolver(p.produto):null;
+  document.getElementById('modal-root').innerHTML=`<div class="modal-overlay" onclick="closeModal(event)">
+    <div class="modal" role="dialog" aria-label="Editar lançamento" style="max-width:520px">
+      <div class="modal-title">✏️ Editar lançamento ${sku?`<span class="sku-tag${sku.oficial?'':' rasc'}" style="margin-left:6px">${sku.sku}</span>`:''}<button class="modal-close" onclick="closeModalD()" aria-label="Fechar">×</button></div>
+      <div class="info-box" style="margin-bottom:14px"><i class="ti ti-alert-circle" aria-hidden="true"></i><span>Estoque, filamento${p.agendado?' e agendamento':''} são ajustados automaticamente com base nas alterações.</span></div>
+      <div class="form-group"><label class="form-label">Produto</label><input class="form-control" id="ep-nome" value="${bstE(p.produto)}"></div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Quantidade produzida</label><input class="form-control" id="ep-qtd" type="number" min="1" value="${p.qtd}"></div>
+        <div class="form-group"><label class="form-label">Tempo impressão/un (h)</label><input class="form-control" id="ep-tempo" type="number" min="0" step="0.01" value="${p.tempo}"></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Material</label>
+          <select class="form-control" id="ep-mat">${['PLA','PETG','TPU','ABS','ASA','MULTI'].map(m=>`<option ${p.material===m?'selected':''}>${m}</option>`).join('')}</select>
+        </div>
+        <div class="form-group"><label class="form-label">Cor (descrição)</label><input class="form-control" id="ep-cor" value="${bstE(p.cor||'')}"></div>
+      </div>
+      <div style="border:1px solid var(--border);border-radius:var(--radius);padding:10px;margin-bottom:12px">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><span style="font-size:13px;font-weight:600;color:var(--text2)">🎨 Filamentos usados (gramas por unidade)</span><button class="btn" style="font-size:12px;padding:3px 10px" onclick="epFilRow()">+ Cor</button></div>
+        <div id="ep-fil-rows"></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Preço de venda un. (R$)</label><input class="form-control" id="ep-preco" type="number" min="0" step="0.50" value="${p.preco_venda||0}"></div>
+        <div class="form-group"><label class="form-label">Data</label><input class="form-control" id="ep-data" type="date" value="${p.data||''}"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" onclick="closeModalD()">Cancelar</button>
+        <button class="btn btn-primary" onclick="saveEditProducao(${id})"><i class="ti ti-device-floppy" style="font-size:13px"></i>Salvar alterações</button>
+      </div>
+    </div></div>`;
+  prodRowsPorUn(p).forEach(r=>epFilRow(r.filamento_id,r.gramas));
+  if(!document.querySelector('.ep-fil-row')) epFilRow();
+}
+function saveEditProducao(id){
+  const p=S.producao.find(x=>x.id===id); if(!p) return;
+  const v=i=>document.getElementById(i)?.value;
+  const nome=(v('ep-nome')||'').trim(); if(!nome){toast('Informe o nome do produto!','err');return;}
+  const qtd=Math.max(1,parseInt(v('ep-qtd'))||1);
+  const rows=[...document.querySelectorAll('.ep-fil-row')].map(d=>({filamento_id:parseInt(d.querySelector('.ep-fsel').value),gramas:parseFloat(d.querySelector('.ep-fgr').value)||0})).filter(r=>r.filamento_id&&r.gramas>0);
+  if(!rows.length){toast('Informe ao menos um filamento com gramas.','err');return;}
+  // 1) reverte consumo antigo (filamento) e estoque antigo
+  const velhas=prodRowsPorUn(p), multi=Array.isArray(p.filamentos)&&p.filamentos.length;
+  velhas.forEach(r=>reverterFilamento(r.filamento_id, multi?+(r.gramas*p.qtd).toFixed(2):(p.gramasTotal||0)));
+  const mesmoNome=nk(p.produto)===nk(nome), qtdAnt=p.qtd;
+  const exOld=S.estoque.find(e=>nk(e.produto)===nk(p.produto));
+  if(exOld&&!mesmoNome) exOld.qtd=Math.max(0,exOld.qtd-p.qtd);   // mesmo nome: só ajusta a diferença (abaixo)
+  // 2) aplica novos valores
+  const gUn=+rows.reduce((a,r)=>a+r.gramas,0).toFixed(2);
+  Object.assign(p,{produto:nome,qtd,tempo:parseFloat(v('ep-tempo'))||0,material:v('ep-mat'),cor:(v('ep-cor')||'').trim(),
+    filamentos:rows,filamento_id:rows[0].filamento_id,gramas:gUn,gramasTotal:+(gUn*qtd).toFixed(2),
+    preco_venda:parseFloat(v('ep-preco'))||0,data:v('ep-data')||p.data});
+  rows.forEach(r=>{const f=S.filamentos.find(x=>x.id===r.filamento_id); if(f) f.peso_restante=Math.max(0,+(f.peso_restante-r.gramas*qtd).toFixed(2));});
+  const exNew=S.estoque.find(e=>nk(e.produto)===nk(nome));
+  if(exNew){exNew.qtd=Math.max(0,exNew.qtd+(mesmoNome?qtd-qtdAnt:qtd)); if(p.preco_venda) exNew.preco=p.preco_venda;}
+  else S.estoque.push({id:S.nextId++,produto:nome,qtd,material:p.material,preco:p.preco_venda});
+  // 3) agendamento vinculado acompanha
+  const a=(S.agendamentos||[]).find(x=>x.producaoId===p.id&&x.status==='agendado');
+  if(a){a.produto=nome;a.qtdProd=qtd;a.qtd=Math.min(a.qtd,qtd);a.data_pedido=p.data;
+    a.consumo=a.consumo||{};a.consumo.filamentos=rows.map(r=>({filamento_id:r.filamento_id,gramas:+(r.gramas*qtd).toFixed(2)}));}
+  try{skuOficializar(nome);}catch(e){}
+  save();closeModalD();toast('Lançamento atualizado!');render();
+}
+function editProducaoOld(id){
   const p=S.producao.find(x=>x.id===id); if(!p) return;
   const mr=document.getElementById('modal-root');
   const filOpts=S.filamentos.map(f=>`<option value="${f.id}" ${f.id===p.filamento_id?'selected':''}>${f.tipo} ${f.cor} — ${f.marca} (${f.peso_restante}g rest.)</option>`).join('');
@@ -3681,7 +3759,7 @@ function editProducao(id){
     </div></div>`;
 }
 
-function saveEditProducao(id){
+function saveEditProducaoOld(id){
   const p=S.producao.find(x=>x.id===id); if(!p) return;
   const novoNome  = document.getElementById('ep-nome')?.value.trim();
   const novaQtd   = parseInt(document.getElementById('ep-qtd')?.value)||1;
@@ -3722,7 +3800,7 @@ function saveEditProducao(id){
 function editVenda(id){
   const v=S.vendas.find(x=>x.id===id); if(!v) return;
   const mr=document.getElementById('modal-root');
-  const prodOpts=[...new Set(S.estoque.map(e=>e.produto))].map(p=>`<option value="${p}" ${p===v.produto?'selected':''}>${p}</option>`).join('');
+  const prodOpts=[...new Set([...S.estoque.map(e=>e.produto),...S.producao.filter(x=>!x.perda).map(x=>x.produto)])].sort().map(p=>`<option value="${p}" ${p===v.produto?'selected':''}>${p}</option>`).join('');
   mr.innerHTML=`<div class="modal-overlay" onclick="closeModal(event)">
     <div class="modal" role="dialog" aria-label="Editar venda">
       <div class="modal-title">✏️ Editar venda <button class="modal-close" onclick="closeModalD()" aria-label="Fechar">×</button></div>
@@ -3766,7 +3844,16 @@ function editVenda(id){
           </select>
         </div>
       </div>
-      <div class="form-group"><label class="form-label">Data</label><input class="form-control" id="ev-data" type="date" value="${v.data}"></div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Data da venda</label><input class="form-control" id="ev-data" type="date" value="${v.data}"></div>
+        <div class="form-group"><label class="form-label">Recebimento</label>
+          <select class="form-control" id="ev-receb" onchange="document.getElementById('ev-drec-box').style.display=this.value==='1'?'block':'none'">
+            <option value="1" ${v.recebido!==false?'selected':''}>✅ Recebido</option>
+            <option value="0" ${v.recebido===false?'selected':''}>⏳ Pendente</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-group" id="ev-drec-box" style="display:${v.recebido!==false?'block':'none'}"><label class="form-label">Data do recebimento</label><input class="form-control" id="ev-drec" type="date" value="${v.data_recebimento||v.data||''}"></div>
       <div class="modal-footer">
         <button class="btn" onclick="closeModalD()">Cancelar</button>
         <button class="btn btn-primary" onclick="saveEditVenda(${id})"><i class="ti ti-device-floppy" style="font-size:13px"></i>Salvar alterações</button>
@@ -3791,6 +3878,10 @@ function saveEditVenda(id){
   v.produto=novoProd; v.qtd=novaQtd; v.valor=novoValor;
   v.tipo=novoTipo; v.canal=novoCan; v.data=novaData;
   v.cliente=novoCliente; v.pgto=novoPgto;
+  if(document.getElementById('ev-receb')){
+    const rec=document.getElementById('ev-receb').value==='1';
+    v.recebido=rec; v.data_recebimento=rec?(document.getElementById('ev-drec')?.value||novaData):null;
+  }
 
   // Desconta estoque novo
   const exNew=S.estoque.find(e=>nk(e.produto)===nk(novoProd));
@@ -4123,6 +4214,7 @@ function calcPreco(inp) {
     markup_atacado:ma, markup_varejo:mv, embalagem:inp.embalagem||2,
     embalagem_id:inp.embalagem_id||null, embalagem_qtd:inp.embalagem_qtd||1,
     etiqueta_id:inp.etiqueta_id||null, etiqueta_qtd:inp.etiqueta_qtd||1,
+    entrada:{hrs_trabalhadas:inp.hrs_trabalhadas,custo_hora:inp.custo_hora,tarifa_kwh:inp.tarifa_kwh,frete:inp.frete,taxa_mkt_pct:inp.taxa_mkt_pct},
     data:todayISO(),
   };
 }
@@ -4322,7 +4414,61 @@ function delPrec(idx){
   save();toast('Precificação removida.','warn');render();
 }
 
+// ═══ v19 · EDITOR COMPLETO DE PRECIFICAÇÃO (abre o mesmo painel do "Calcular", preenchido) ═══
+var PEDIT=null;
 function editPrec(idx){
+  const p=S.db_precificacao[idx]; if(!p) return;
+  openModal_precificacao(); PEDIT=idx;
+  setTimeout(()=>{
+    const g=id=>document.getElementById(id), set=(id,v)=>{const e=g(id); if(e&&v!=null) e.value=v;};
+    const en=p.entrada||{};
+    g('prec-fil-rows').innerHTML=''; _precFilRowId=0;
+    const rows=(p.filamentos_prec&&p.filamentos_prec.length)?p.filamentos_prec:(p.filamento_id?[{filamento_id:p.filamento_id,gramas:p.gramas_gastas||p.peso_gr||0}]:[]);
+    (rows.length?rows:[{}]).forEach(r=>{addPrecFilRow(); const k=_precFilRowId-1; set('prf-sel-'+k,r.filamento_id||''); set('prf-gr-'+k,r.gramas||'');});
+    calcPrecGramas();
+    set('pc-nome',p.produto); set('pc-imp',p.impressora_id); set('pc-tempo',p.tempo_hrs);
+    set('pc-hrsop',en.hrs_trabalhadas!=null?en.hrs_trabalhadas:1);
+    set('pc-custohora',en.custo_hora!=null?en.custo_hora:(p.custo_hora_op||0.5));
+    set('pc-kwh',en.tarifa_kwh!=null?en.tarifa_kwh:0.95);
+    set('pc-emb',p.embalagem!=null?p.embalagem:2); set('pc-embid',p.embalagem_id||''); set('pc-embqtd',p.embalagem_qtd||1);
+    set('pc-etqid',p.etiqueta_id||''); set('pc-etqqtd',p.etiqueta_qtd||1);
+    const taxa=en.taxa_mkt_pct!=null?en.taxa_mkt_pct:(p.fin_varejo>0&&p.taxa_mkt_v?+(p.taxa_mkt_v/p.fin_varejo*100).toFixed(1):0);
+    set('pc-taxa',taxa); set('pc-frete',en.frete!=null?en.frete:0);
+    set('pc-ma',p.markup_atacado||1.5); set('pc-mv',p.markup_varejo||2.2);
+    set('pc-fin-a',p.fin_atacado!==Math.ceil(p.sug_atacado)?p.fin_atacado:''); set('pc-fin-v',p.fin_varejo!==Math.ceil(p.sug_varejo)?p.fin_varejo:'');
+    set('pc-data',p.data||'');
+    if(p.placa){
+      g('pc-placa-on').checked=true; set('pc-pn',p.placa.n); set('pc-ptempo',p.placa.tempo_hrs); set('pc-pgr',p.placa.gramas_total);
+      set('pc-pfin-a',p.placa.fin_atacado!==Math.ceil(p.placa.sug_atacado)?p.placa.fin_atacado:''); set('pc-pfin-v',p.placa.fin_varejo!==Math.ceil(p.placa.sug_varejo)?p.placa.fin_varejo:'');
+      g('pc-placa-box').style.display='block';
+    }
+    PCSKU.img=p.imagem||''; PCSKU.manual=!!p.imagem; skuPrecAtualizar();
+    const t=document.querySelector('#modal-root .modal-title'); if(t) t.firstChild.textContent='✏️ Editar precificação ';
+    const ft=document.querySelector('#modal-root .modal-footer');
+    if(ft) ft.innerHTML=`<button class="btn" onclick="closeModalD()">Cancelar</button><button class="btn btn-primary" onclick="salvarEdicaoPrec()"><i class="ti ti-device-floppy" style="font-size:13px"></i>Salvar alterações</button>`;
+    previewCalc();
+  },250);
+}
+function salvarEdicaoPrec(){
+  const idx=PEDIT, old=S.db_precificacao[idx]; if(!old) return;
+  const inp=buildPrecInput();
+  if(!inp.produto||inp.produto==='Produto'){toast('Informe o nome do produto!','err');return;}
+  const res=calcPreco(inp); if(!res){toast('Erro no cálculo. Verifique os dados.','err');return;}
+  const placa=buildPlacaPrec(inp);
+  if(document.getElementById('pc-placa-on')?.checked&&!placa){toast('Placa cheia: informe peças por placa (2 ou mais) e o tempo da placa.','err');return;}
+  res.id=old.id; res.placa=placa||null;
+  res.data=document.getElementById('pc-data')?.value||old.data;
+  res.imagem=PCSKU.img||old.imagem||''; res.sku_prov=skuResolver(res.produto).sku;
+  S.db_precificacao[idx]=res;
+  // sincroniza preço de venda unitário na Produção e no Estoque do produto
+  let n=0;
+  S.producao.forEach(pr=>{ if(pr.origemPrecificacaoId===res.id||nk(pr.produto)===nk(res.produto)||nk(pr.produto)===nk(old.produto)){ if(!(pr.modo==='placa'&&res.placa)) pr.preco_venda=res.fin_varejo; else pr.preco_venda=+(res.placa.fin_varejo/res.placa.n).toFixed(2); n++; } });
+  const est=S.estoque.find(e=>nk(e.produto)===nk(res.produto)); if(est) est.preco=res.fin_varejo;
+  save(); closeModalD();
+  toast(`Precificação atualizada!${n?` Preço sincronizado em ${n} lançamento(s)${est?' e no Estoque':''}.`:''}`);
+  render();
+}
+function editPrecOld(idx){
   const p=S.db_precificacao[idx];if(!p)return;
   const mr=document.getElementById('modal-root');
   const filOpts=S.filamentos.map(f=>`<option value="${f.id}">${f.tipo} ${f.cor} — ${f.marca}</option>`).join('');
@@ -4488,7 +4634,7 @@ function saveImpressora(){
 
 // Modal precificação
 function openModal_precificacao(){
-  PCSKU.img='';PCSKU.manual=false;
+  PCSKU.img='';PCSKU.manual=false;PEDIT=null;
   const mr=document.getElementById('modal-root');
   const impOpts=S.impressoras.map(i=>`<option value="${i.id}">${i.marca}</option>`).join('');
   const filOpts=S.filamentos.map(f=>`<option value="${f.id}">${f.tipo} ${f.cor} — ${f.marca} (${f.peso_restante}g rest.) ${f.preco>0?'R$'+f.preco.toFixed(2):''}</option>`).join('');
@@ -5215,6 +5361,11 @@ function agEditar(id){
         <div class="form-group"><label class="form-label">Acabamento (dias)</label><input class="form-control" id="ae-acab" type="number" min="0" max="30" value="${acab}"></div>
       </div>
       <div class="form-row"><div class="form-group"><label class="form-label">Valor do pedido (R$)</label><input class="form-control" id="ae-valor" type="number" min="0" step="0.01" value="${a.valor}"></div><div class="form-group"><label class="form-label">Início da impressão</label><input class="form-control" id="ae-inicio" type="datetime-local" value="${agLocalInput(a.inicio)}"><div class="form-hint">Término: ${agDiaHora(a.fim)}. Mudar o início desloca todas as placas.</div></div></div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Quantidade do pedido (un)</label><input class="form-control" id="ae-qtd" type="number" min="1" value="${a.qtd}"><div class="form-hint">Produzidas: ${a.qtdProd||a.qtd}. O que não for do pedido fica no Estoque.</div></div>
+        <div class="form-group"><label class="form-label">Preço</label><select class="form-control" id="ae-tipo"><option ${a.tipo==='Atacado'?'selected':''}>Atacado</option><option ${a.tipo!=='Atacado'?'selected':''}>Varejo</option></select></div>
+      </div>
+      <div class="form-group"><label class="form-label">Impressora</label><select class="form-control" id="ae-imp">${S.impressoras.map(i=>`<option value="${i.id}" ${i.id===a.impressora_id?'selected':''}>${bstE(i.marca)}</option>`).join('')}</select></div>
       <div class="form-hint">A data do pedido também atualiza o lançamento na Produção.</div>
       <div class="modal-footer"><button class="btn" onclick="closeModalD()">Cancelar</button><button class="btn btn-primary" onclick="agSalvarEdicao(${a.id})">Salvar</button></div>
     </div></div>`;
@@ -5223,6 +5374,9 @@ function agSalvarEdicao(id){
   const a=agLista().find(x=>x.id===id);if(!a)return;
   const v=i=>document.getElementById(i)?.value;
   const data=v('ae-data')||a.data_pedido;
+  { const q=Math.max(1,parseInt(v('ae-qtd'))||a.qtd); a.qtd=Math.min(q,a.qtdProd||q); if(q>(a.qtdProd||q)) toast(`Pedido limitado ao produzido (${a.qtdProd}).`,'warn');
+    if(v('ae-tipo')) a.tipo=v('ae-tipo');
+    const im=S.impressoras.find(i=>i.id===parseInt(v('ae-imp'))); if(im){a.impressora_id=im.id;a.impressora=im.marca;} }
   a.data_pedido=data;
   a.cliente=(v('ae-cliente')||'').trim();
   a.prazo=v('ae-prazo')||'';
@@ -5443,15 +5597,31 @@ function renderAgenda(){
 // ── Perdas: editar data/motivo ──
 function editPerdaData(id){
   const p=S.producao.find(x=>x.id===id&&x.perda);if(!p)return;
-  document.getElementById('modal-root').innerHTML=`<div class="modal-overlay" onclick="closeModal(event)"><div class="modal" style="max-width:380px" role="dialog" aria-label="Editar perda">
+  const fOpts=S.filamentos.map(f=>`<option value="${f.id}" ${f.id===p.filamento_id?'selected':''}>${f.tipo} ${f.cor} — ${f.marca} (${f.peso_restante}g)</option>`).join('');
+  document.getElementById('modal-root').innerHTML=`<div class="modal-overlay" onclick="closeModal(event)"><div class="modal" style="max-width:460px" role="dialog" aria-label="Editar perda">
     <div class="modal-title">✏️ Editar perda <button class="modal-close" onclick="closeModalD()" aria-label="Fechar">×</button></div>
-    <div class="info-box" style="margin-bottom:12px"><span>${bstE(String(p.produto).replace('[PERDA] ',''))} · ${(p.gramasPerda||p.gramasTotal||0)}g</span></div>
+    <div class="info-box" style="margin-bottom:12px"><span>O filamento é reajustado automaticamente se você mudar as gramas ou a bobina.</span></div>
+    <div class="form-group"><label class="form-label">Peça / descrição</label><input class="form-control" id="pe-prod" value="${bstE(String(p.produto).replace('[PERDA] ',''))}"></div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Gramas perdidas (g)</label><input class="form-control" id="pe-gr" type="number" min="0" step="0.01" value="${p.gramasPerda||p.gramasTotal||0}"></div>
+      <div class="form-group"><label class="form-label">Tempo perdido (h)</label><input class="form-control" id="pe-tempo" type="number" min="0" step="0.01" value="${p.tempo||0}"></div>
+    </div>
+    <div class="form-group"><label class="form-label">Filamento</label><select class="form-control" id="pe-fil">${fOpts}</select></div>
     <div class="form-group"><label class="form-label">Data da perda</label><input class="form-control" id="pe-data" type="date" value="${p.data||''}"></div>
     <div class="form-group"><label class="form-label">Motivo</label><input class="form-control" id="pe-motivo" value="${bstE(p.motivo_perda||'')}"></div>
     <div class="modal-footer"><button class="btn" onclick="closeModalD()">Cancelar</button><button class="btn btn-primary" onclick="saveEditPerdaData(${id})">Salvar</button></div></div></div>`;
 }
 function saveEditPerdaData(id){
   const p=S.producao.find(x=>x.id===id&&x.perda);if(!p)return;
+  const g=i=>document.getElementById(i);
+  const oldG=p.gramasPerda||p.gramasTotal||0, newG=g('pe-gr')?parseFloat(g('pe-gr').value)||0:oldG, newF=g('pe-fil')?parseInt(g('pe-fil').value):p.filamento_id;
+  if(g('pe-gr')){
+    if(p.filamento_id) reverterFilamento(p.filamento_id,oldG);
+    const f=S.filamentos.find(x=>x.id===newF); if(f) f.peso_restante=Math.max(0,+(f.peso_restante-newG).toFixed(2));
+    p.filamento_id=newF; p.gramasPerda=newG; p.gramasTotal=newG; p.gramas=newG;
+    p.tempo=parseFloat(g('pe-tempo').value)||0;
+    const nome=(g('pe-prod').value||'').trim(); if(nome) p.produto='[PERDA] '+nome;
+  }
   p.data=document.getElementById('pe-data')?.value||p.data;
   p.motivo_perda=(document.getElementById('pe-motivo')?.value||'').trim()||p.motivo_perda;
   save();closeModalD();toast('Perda atualizada.');render();
