@@ -5076,10 +5076,42 @@ async function prClick(n){
   prAtualizarBotoes();
   if(!(prLive(n)&&prLive(n).online))toast(AG.erro||`VIVI0${n} não respondeu. Veja se está ligada e na mesma rede.`,'err');
 }
+// Gatilho de monitoramento: ao abrir o CRM tenta conectar sozinho e fica verificando.
+// Ponte desligada/impressora fora → botão vermelho e nova tentativa a cada 15 s; conectada → leitura a cada 30 s.
+var PRM={pareando:false,tentouParear:false,estado:{1:null,2:null}};
+async function prCiclo(){
+  try{
+    if(AG.carregando)return;
+    let token=null;try{token=localStorage.getItem('hp_ponte_token');}catch(e){}
+    if(!token&&!PRM.tentouParear&&!PRM.pareando){
+      // ponte ligada mas CRM ainda não autorizado → pede a autorização uma vez (confirma-se na janela do PC)
+      let ligada=true;try{await bstApi('/ping');}catch(e){ligada=false;}
+      if(ligada){PRM.pareando=true;PRM.tentouParear=true;try{await bstConectar();}catch(e){}PRM.pareando=false;try{token=localStorage.getItem('hp_ponte_token');}catch(e){}}
+    }
+    if(token)await agAtualizar(false);else{AG.live=null;prAtualizarBotoes();}
+    // avisa quando uma impressora cai ou volta
+    [1,2].forEach(n=>{
+      const l=prLive(n), on=!!(l&&l.online), antes=PRM.estado[n];
+      if(antes!==null&&antes!==on)toast(`VIVI0${n} ${on?'conectada ✅':'desconectada ❌'}`,on?'ok':'err');
+      PRM.estado[n]=on;
+    });
+  }catch(e){console.warn('monitor:',e);}
+}
+function prAgendar(){
+  clearTimeout(AG.timer);
+  const algumOff=[1,2].some(n=>!(prLive(n)&&prLive(n).online));
+  AG.timer=setTimeout(async()=>{
+    if(!document.getElementById('modal-root').innerHTML)await prCiclo();
+    prAgendar();
+  },algumOff?15000:30000);
+}
 function prIniciar(){
-  if(AG.timer)return;
-  AG.timer=setInterval(()=>{if(!document.getElementById('modal-root').innerHTML)agAtualizar(false);},30000);
-  setTimeout(()=>agAtualizar(false),800);
+  if(PRM.iniciado)return;PRM.iniciado=true;
+  setTimeout(async()=>{await prCiclo();prAgendar();},500);
+  // ao voltar para a aba/janela, confere na hora
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)prCiclo();});
+  window.addEventListener('online',()=>prCiclo());
+  window.addEventListener('focus',()=>prCiclo());
 }
 function cliBadge(){
   const b=document.getElementById('cli-badge');if(!b)return;
