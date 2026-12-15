@@ -5091,7 +5091,7 @@ async function prDiagnostico(){
   if(ponte==='ok'&&pareado){try{const r=await bstApi('/impressoras');imp=[].concat(r.impressoras||[]);AG.live=imp;}catch(e){erro=e.message;}}
   prAtualizarBotoes();
   const li=(ok,t,extra='')=>`<div style="display:flex;gap:8px;margin:7px 0"><span>${ok?'✅':'❌'}</span><div><strong>${t}</strong>${extra?`<div style="font-size:12px;color:var(--text2)">${extra}</div>`:''}</div></div>`;
-  const nomes=imp?imp.map(l=>`${bstE(l.nome||'A1')}: ${l.online?'online':'fora do ar'}`).join(' · '):'';
+  const nomes=imp?imp.map(l=>`${bstE(l.nome||('A1 '+(l.serial||'').slice(-4)))}: ${l.online?'online':'fora do ar'+(l.erro?' — '+bstE(l.erro):'')}`).join('<br>'):'';
   mr.innerHTML=caixa(`<div style="font-size:12px;color:var(--text3);margin-bottom:6px">CRM aberto em: ${bstE(origem)}</div>
     ${li(ponte==='ok'||ponte==='parear','Ponte local respondendo neste computador',ponte==='off'?'Não encontrada. Abra <b>Iniciar Buscador STL.bat</b> (pasta do CRM no PC das impressoras) e deixe a janela aberta. Se ela já está aberta, o Chrome pode estar bloqueando: clique no <b>cadeado</b> ao lado do endereço → <b>Configurações do site</b> → <b>Acesso à rede local</b> (ou "Dispositivos na rede local") → <b>Permitir</b>, e recarregue com Ctrl+F5.':'')}
     ${li(pareado&&ponte!=='parear','CRM autorizado na ponte',ponte==='parear'||!pareado?'Falta autorizar: clique em um botão VIVI e confirme na janela "Permitir?" que abre no computador. A autorização vale por navegador/endereço, então é preciso refazer uma vez para o endereço do GitHub.':'')}
