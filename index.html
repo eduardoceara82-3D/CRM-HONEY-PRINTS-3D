@@ -5074,7 +5074,28 @@ async function prClick(n){
   toast('Conectando às impressoras…');
   await agAtualizar(true);
   prAtualizarBotoes();
-  if(!(prLive(n)&&prLive(n).online))toast(AG.erro||`VIVI0${n} não respondeu. Veja se está ligada e na mesma rede.`,'err');
+  if(!(prLive(n)&&prLive(n).online))prDiagnostico();
+}
+// Diagnóstico: explica por que não conectou (ponte desligada, bloqueio do navegador, falta de autorização, impressora fora)
+async function prDiagnostico(){
+  const mr=document.getElementById('modal-root');
+  const origem=location.origin&&location.origin!=='null'?location.origin:'(arquivo local)';
+  const caixa=(corpo)=>`<div class="modal-overlay" onclick="closeModal(event)"><div class="modal" style="max-width:520px" role="dialog" aria-label="Diagnóstico das impressoras">
+    <div class="modal-title">🖨️ Conexão com as impressoras <button class="modal-close" onclick="closeModalD()" aria-label="Fechar">×</button></div>${corpo}
+    <div class="modal-footer"><button class="btn" onclick="closeModalD()">Fechar</button><button class="btn btn-primary" onclick="prDiagnostico()">Testar de novo</button></div></div></div>`;
+  mr.innerHTML=caixa('<div style="padding:10px">Testando…</div>');
+  let ponte='?', pareado=false;
+  try{pareado=!!localStorage.getItem('hp_ponte_token');}catch(e){}
+  try{await bstApi('/ping');ponte='ok';}catch(e){ponte=/Autorize/.test(e.message)?'parear':'off';}
+  let imp=null,erro='';
+  if(ponte==='ok'&&pareado){try{const r=await bstApi('/impressoras');imp=[].concat(r.impressoras||[]);AG.live=imp;}catch(e){erro=e.message;}}
+  prAtualizarBotoes();
+  const li=(ok,t,extra='')=>`<div style="display:flex;gap:8px;margin:7px 0"><span>${ok?'✅':'❌'}</span><div><strong>${t}</strong>${extra?`<div style="font-size:12px;color:var(--text2)">${extra}</div>`:''}</div></div>`;
+  const nomes=imp?imp.map(l=>`${bstE(l.nome||'A1')}: ${l.online?'online':'fora do ar'}`).join(' · '):'';
+  mr.innerHTML=caixa(`<div style="font-size:12px;color:var(--text3);margin-bottom:6px">CRM aberto em: ${bstE(origem)}</div>
+    ${li(ponte==='ok'||ponte==='parear','Ponte local respondendo neste computador',ponte==='off'?'Não encontrada. Abra <b>Iniciar Buscador STL.bat</b> (pasta do CRM no PC das impressoras) e deixe a janela aberta. Se ela já está aberta, o Chrome pode estar bloqueando: clique no <b>cadeado</b> ao lado do endereço → <b>Configurações do site</b> → <b>Acesso à rede local</b> (ou "Dispositivos na rede local") → <b>Permitir</b>, e recarregue com Ctrl+F5.':'')}
+    ${li(pareado&&ponte!=='parear','CRM autorizado na ponte',ponte==='parear'||!pareado?'Falta autorizar: clique em um botão VIVI e confirme na janela "Permitir?" que abre no computador. A autorização vale por navegador/endereço, então é preciso refazer uma vez para o endereço do GitHub.':'')}
+    ${li(!!imp&&imp.some(l=>l.online),'Impressoras respondendo',imp?(nomes||'Nenhuma impressora encontrada na rede.')+(erro?'<br>'+bstE(erro):''):'Só dá para checar depois dos itens acima.')}`);
 }
 // Gatilho de monitoramento: ao abrir o CRM tenta conectar sozinho e fica verificando.
 // Ponte desligada/impressora fora → botão vermelho e nova tentativa a cada 15 s; conectada → leitura a cada 30 s.
@@ -5089,6 +5110,8 @@ async function prCiclo(){
       if(ligada){PRM.pareando=true;PRM.tentouParear=true;try{await bstConectar();}catch(e){}PRM.pareando=false;try{token=localStorage.getItem('hp_ponte_token');}catch(e){}}
     }
     if(token)await agAtualizar(false);else{AG.live=null;prAtualizarBotoes();}
+    // 1ª tentativa sem sucesso: avisa uma vez e abre o caminho do diagnóstico
+    if(!PRM.avisou&&![1,2].some(n=>prLive(n)&&prLive(n).online)){PRM.avisou=true;toast('Impressoras desconectadas — clique em VIVI01/VIVI02 para ver o motivo.','warn');}
     // avisa quando uma impressora cai ou volta
     [1,2].forEach(n=>{
       const l=prLive(n), on=!!(l&&l.online), antes=PRM.estado[n];
