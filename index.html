@@ -255,7 +255,7 @@ tr:hover td{background:var(--bg)}
     <div class="sidebar-brand">
       <div class="brand-logo">
         <div class="brand-icon"><i class="ti ti-printer" aria-hidden="true"></i></div>
-        <div><div class="brand-name">Print3D CRM</div><div class="brand-tagline">Atualizado 17/12/26 · v20</div></div>
+        <div><div class="brand-name">Print3D CRM</div><div class="brand-tagline">Atualizado 22/12/26 · v21</div></div>
       </div>
     </div>
     <nav class="sidebar-nav" aria-label="Menu principal">
@@ -1867,7 +1867,7 @@ function renderSaidas(filtro){
   <div class="card">
     <div class="card-header">
       <div class="card-title">Saídas e despesas</div>
-      <button class="btn btn-primary" onclick="openModal('saida')"><i class="ti ti-plus" style="font-size:13px"></i>Nova saída</button>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><strong id="g21-total" style="font-size:13px;color:var(--accent-text)"></strong><button class="btn" onclick="v21Agrupar()" title="Marque as compras pagas juntas">🔗 Agrupar marcadas</button><button class="btn btn-primary" onclick="openModal('saida')"><i class="ti ti-plus" style="font-size:13px"></i>Nova saída</button></div>
     </div>
     <div class="tab-row" style="margin-bottom:14px">
       <button class="tab ${filtro==='Todas'?'active':''}"     onclick="renderSaidasFiltro('Todas')">Todas (${saidas.length})</button>
@@ -1883,7 +1883,7 @@ function renderSaidas(filtro){
         const vencido = !s.pago && s.venc && s.venc < hoje;
         const venceHoje = !s.pago && s.venc && s.venc === hoje;
         return `<tr style="${s.pago?'opacity:0.75':''}">
-        <td style="font-weight:500">${s.desc}</td>
+        <td style="font-weight:500"><label style="display:flex;gap:7px;align-items:flex-start"><input type="checkbox" class="g21" value="${s.id}" onchange="v21Somar()" title="Marcar para agrupar"><span>${s.desc}</span></label>${v21Tags(s)}</td>
         <td><span class="badge" style="background:${(catCores[s.cat]||'#888')}22;color:${catCores[s.cat]||'#888'};border:1px solid ${catCores[s.cat]||'#888'}44;font-size:10px;padding:2px 6px">${s.cat}</span></td>
         <td style="color:var(--text2)">${s.forn||'—'}</td>
         <td>${pgtoBadge(s.pgto||'—')}</td>
@@ -6450,6 +6450,120 @@ if(window.caches && caches.keys){
 document.getElementById('mob-date').textContent=todayLong();
 render();
 try{prIniciar();}catch(e){console.warn(e);}
+</script>
+<script>
+// ═══ v21 · SAÍDAS com ITENS da compra e AGRUPAMENTO (um pagamento no banco = várias compras) ═══
+function v21E(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');}
+function v21Grupo(s){return s.grupo?(S.saidas||[]).filter(x=>x.grupo===s.grupo):[];}
+function v21Soma(l){return Math.round(l.reduce((a,x)=>a+(+x.valor||0),0)*100)/100;}
+function v21Tags(s){
+  let h='';
+  if(s.itens&&s.itens.length) h+=`<div style="font-size:11px;font-weight:400;color:var(--text3);margin-top:3px">${s.itens.map(i=>`• ${v21E(i.desc)} — ${fmt(i.valor)}`).join('<br>')}</div>`;
+  const g=v21Grupo(s);
+  if(g.length>1) h+=`<div style="margin-top:4px"><span class="badge" style="background:#2f7de122;color:#7DB4FF;border:1px solid #2f7de155;font-size:10px;padding:2px 6px">🔗 Grupo de ${g.length} · total ${fmt(v21Soma(g))}</span> <a href="#" onclick="v21Desagrupar(${s.id});return false" style="font-size:10px;color:var(--text3)">desagrupar</a></div>`;
+  return h;
+}
+function v21Marcadas(){return [...document.querySelectorAll('.g21:checked')].map(c=>S.saidas.find(x=>x.id===+c.value)).filter(Boolean);}
+function v21Somar(){
+  const m=v21Marcadas(), el=document.getElementById('g21-total');
+  if(el) el.textContent=m.length?`${m.length} marcada(s): ${fmt(v21Soma(m))}`:'';
+}
+function v21Agrupar(){
+  const m=v21Marcadas();
+  if(m.length<2){toast('Marque pelo menos 2 saídas para agrupar.','err');return;}
+  if(!confirm(`Agrupar ${m.length} saídas como um só pagamento de ${fmt(v21Soma(m))}?`))return;
+  // quem já pertencia a um grupo traz o grupo inteiro junto
+  const antigos=new Set(m.map(s=>s.grupo).filter(Boolean)), g='g'+Date.now();
+  S.saidas.forEach(s=>{if(m.includes(s)||antigos.has(s.grupo)) s.grupo=g;});
+  save();toast('Compras agrupadas.');render();
+}
+function v21Desagrupar(id){
+  const s=S.saidas.find(x=>x.id===id);if(!s||!s.grupo)return;
+  const g=v21Grupo(s); delete s.grupo; if(g.length===2) g.forEach(x=>delete x.grupo);
+  save();toast('Retirada do grupo.','warn');render();
+}
+
+// ── itens da compra nos formulários ──
+function v21Bloco(p,itens,comGrupo){
+  let h=`<div class="form-group" id="${p}-itens-box"><label class="form-label">Produtos comprados <span style="color:var(--text3);font-weight:400;font-size:11px">(opcional · o valor total é a soma; desconto entra com valor negativo)</span></label>
+    <div id="${p}-itens"></div>
+    <button type="button" class="btn" style="font-size:12px;padding:4px 10px" onclick="v21Linha('${p}')">+ Adicionar produto</button></div>`;
+  if(comGrupo){
+    const vistos=new Set(), ops=[];
+    (S.saidas||[]).slice().reverse().forEach(s=>{
+      if(ops.length>=40)return;
+      const g=v21Grupo(s); if(s.grupo){if(vistos.has(s.grupo))return;vistos.add(s.grupo);}
+      const l=g.length>1?g:[s];
+      ops.push(`<option value="${s.id}">${s.data?dtFmt(s.data):''} · ${v21E(s.desc).slice(0,40)}${l.length>1?` (+${l.length-1})`:''} · ${fmt(v21Soma(l))}</option>`);
+    });
+    h+=`<div class="form-group"><label class="form-label">Agrupar com outra compra <span style="color:var(--text3);font-weight:400;font-size:11px">(pagas juntas, num só lançamento no banco)</span></label>
+      <select class="form-control" id="${p}-grupo"><option value="">Não agrupar</option>${ops.join('')}</select></div>`;
+  }
+  return h;
+}
+function v21Linha(p,it){
+  const d=document.createElement('div');d.className='i21';d.style.cssText='display:flex;gap:6px;margin-bottom:6px';
+  d.innerHTML=`<input class="form-control i21-d" placeholder="Descrição do produto" style="flex:1;min-width:0" value="${v21E(it?it.desc:'')}">
+    <input class="form-control i21-v" type="number" step="0.01" placeholder="0,00" style="width:110px" value="${it?it.valor:''}">
+    <button type="button" class="btn" title="Remover produto" style="padding:4px 9px">×</button>`;
+  d.querySelector('button').onclick=()=>{d.remove();v21Total(p);};
+  d.querySelector('.i21-v').oninput=()=>v21Total(p);
+  document.getElementById(p+'-itens').appendChild(d);
+  if(!it) d.querySelector('.i21-d').focus();
+  v21Total(p);
+}
+function v21Ler(p){
+  return [...document.querySelectorAll('#'+p+'-itens .i21')].map(d=>({desc:d.querySelector('.i21-d').value.trim(),valor:Math.round((parseFloat(d.querySelector('.i21-v').value)||0)*100)/100})).filter(i=>i.desc||i.valor);
+}
+function v21Total(p){
+  const v=document.getElementById(p+'-valor');if(!v)return;
+  const l=v21Ler(p); v.readOnly=!!l.length; if(l.length) v.value=v21Soma(l).toFixed(2);
+}
+function v21Montar(p,itens,comGrupo){
+  const obs=document.getElementById(p+'-obs');if(!obs)return;
+  obs.closest('.form-group').insertAdjacentHTML('beforebegin',v21Bloco(p,itens,comGrupo));
+  const modal=obs.closest('.modal'); if(modal){modal.style.maxHeight='92vh';modal.style.overflowY='auto';}
+  (itens||[]).forEach(i=>v21Linha(p,i));
+}
+function v21Juntar(novo,idAlvo){
+  const alvo=S.saidas.find(x=>x.id===+idAlvo);if(!alvo||!novo)return;
+  if(!alvo.grupo) alvo.grupo='g'+Date.now();
+  novo.grupo=alvo.grupo;
+}
+
+const v21_openModal=openModal;
+openModal=function(type,...a){const r=v21_openModal(type,...a);if(type==='saida')v21Montar('sa',[],true);return r;};
+const v21_saveSaida=saveSaida;
+saveSaida=function(){
+  const itens=v21Ler('sa'), alvo=document.getElementById('sa-grupo')?.value, d=document.getElementById('sa-desc');
+  if(d&&!d.value.trim()&&itens.length) d.value=itens.map(i=>i.desc).filter(Boolean).join(' + ');
+  const n=S.saidas.length;
+  v21_saveSaida();
+  if(S.saidas.length>n){
+    const s=S.saidas[S.saidas.length-1];
+    if(itens.length) s.itens=itens;
+    if(alvo) v21Juntar(s,alvo);
+    save();render();
+  }
+};
+const v21_editSaida=editSaida;
+editSaida=function(id){v21_editSaida(id);const s=S.saidas.find(x=>x.id===id);if(s)v21Montar('es',s.itens||[],false);};
+const v21_saveEditSaida=saveEditSaida;
+saveEditSaida=function(id){
+  const s=S.saidas.find(x=>x.id===id);if(!s)return;
+  const itens=v21Ler('es');
+  if(itens.length) s.itens=itens; else delete s.itens;
+  v21_saveEditSaida(id);
+};
+const v21_confirmarBaixa=confirmarBaixa;
+confirmarBaixa=function(id){
+  const s=S.saidas.find(x=>x.id===id);if(!s)return;
+  const outras=v21Grupo(s).filter(x=>x.id!==id&&!x.pago), data=document.getElementById('baixa-data')?.value||todayISO();
+  v21_confirmarBaixa(id);
+  if(outras.length&&confirm(`Essa compra está em um grupo. Dar baixa também nas outras ${outras.length} (${fmt(v21Soma(outras))}) na mesma data?`)){
+    outras.forEach(x=>{x.pago=true;x.data_pgto=data;});save();render();
+  }
+};
 </script>
 <script src="https://accounts.google.com/gsi/client" async defer onload="gdriveInit()"></script>
 </body>

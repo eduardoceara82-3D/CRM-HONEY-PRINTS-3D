@@ -1464,6 +1464,369 @@ window.addEventListener('resize',()=>{clearTimeout(rsz);rsz=setTimeout(()=>{if(M
 
 if(!carregarLocal()) render();
 </script>
+<style>
+/* ── v21: curva S e conciliação bancária ── */
+.s21-top{display:flex;flex-wrap:wrap;gap:10px 28px;align-items:flex-end;justify-content:space-between;margin-bottom:10px}
+.s21-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.s21-k{border:1px solid var(--border);border-radius:12px;padding:11px 13px;background:linear-gradient(160deg,var(--surface2),var(--surface))}
+.s21-k small{display:block;color:var(--text3);font-size:11px;text-transform:uppercase;letter-spacing:.5px}
+.s21-k b{font-size:21px;letter-spacing:-.5px}
+.s21-k span{display:block;color:var(--text2);font-size:12px}
+.s21-graf{position:relative;width:100%}
+.s21-graf svg{width:100%;height:auto;display:block;overflow:visible}
+.s21-tip{position:absolute;pointer-events:none;background:#161a22;border:1px solid var(--border2);border-radius:10px;padding:8px 11px;font-size:12px;white-space:nowrap;display:none;box-shadow:0 8px 24px #000a}
+.s21-leg{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12px;color:var(--text2);margin-top:8px}
+.s21-leg i{display:inline-block;width:18px;height:3px;border-radius:2px;vertical-align:middle;margin-right:6px}
+.c21-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.c21-t{width:100%;border-collapse:collapse;font-size:13px}
+.c21-t th{text-align:left;color:var(--text3);font-size:11px;text-transform:uppercase;font-weight:600;padding:6px 8px;border-bottom:1px solid var(--border2)}
+.c21-t td{padding:8px;border-bottom:1px solid var(--border);vertical-align:top}
+.c21-t tr.c21-ok td{opacity:.5}
+.c21-b{display:inline-block;padding:2px 8px;border-radius:20px;font-size:11px;font-weight:600;white-space:nowrap}
+.c21-v{background:var(--success-bg);color:var(--success)}
+.c21-a{background:var(--warning-bg);color:var(--warning)}
+.c21-r{background:var(--danger-bg);color:var(--danger)}
+.c21-n{background:var(--surface2);color:var(--text2)}
+.c21-det{color:var(--text3);font-size:12px;margin-top:3px}
+.c21-scroll{overflow-x:auto}
+</style>
+<script>
+'use strict';
+// ══════════════════════════════════════════════
+// ══ v21 · CURVA S DA META DO MÊS ══
+// ══════════════════════════════════════════════
+function s21Forma(t){const L=x=>1/(1+Math.exp(-9*(x-.5)));return (L(t)-L(0))/(L(1)-L(0));}
+function s21Meta(){
+  if(F.metas&&F.metas[mesRef]>0) return {v:+F.metas[mesRef],origem:'definida por você'};
+  const ant=Object.keys(F.metas||{}).filter(m=>m<mesRef&&F.metas[m]>0).sort().pop();
+  if(ant) return {v:+F.metas[ant],origem:'repetida de '+nomeMes(ant)};
+  if(M.pe) return {v:Math.ceil(M.pe/50)*50,origem:'sugerida: ponto de equilíbrio'};
+  const m=soma([1,2,3].map(n=>soma(M.vendas.filter(v=>v.ym===ymAdd(mesRef,-n)),v=>v.valor)))/3;
+  return {v:m>0?Math.ceil(m*1.2/50)*50:1000,origem:m>0?'sugerida: média dos 3 meses + 20%':'sugerida'};
+}
+function s21Sec(){
+  const dm=diasNoMes(mesRef), hoje=M.emAndamento?HOJE.getDate():(mesRef<M.mesAtual?dm:0);
+  const meta=s21Meta(), porDia=Array(dm+1).fill(0);
+  for(const v of M.vendas) if(v.ym===mesRef) porDia[v.d.getDate()]+=v.valor;
+  const real=[0]; for(let i=1;i<=hoje;i++) real[i]=real[i-1]+porDia[i];
+  const plan=[...Array(dm+1)].map((_,i)=>meta.v*s21Forma(i/dm));
+  const atual=hoje?real[hoje]:0, devia=plan[hoje], desvio=atual-devia, falta=Math.max(0,meta.v-atual), restam=dm-hoje;
+  const proj=hoje?(M.emAndamento?atual/hoje*dm:atual):0;
+  const prev=plan.map((p,i)=>{if(i<hoje||!restam)return null;const den=meta.v-devia;return atual+(proj-atual)*(den>0?(p-devia)/den:(i-hoje)/restam);});
+  // geometria
+  const W=1000,H=380,ml=62,mr=96,mt=18,mb=34;
+  const topo=Math.max(meta.v,atual,proj,1)*1.08;
+  const X=i=>ml+(W-ml-mr)*i/dm, Y=v=>mt+(H-mt-mb)*(1-v/topo);
+  const linha=(a,ini,fim)=>{let d='';for(let i=ini;i<=fim;i++) d+=(d?'L':'M')+X(i).toFixed(1)+' '+Y(a[i]).toFixed(1);return d;};
+  let grade='';
+  for(let k=0;k<=4;k++){const v=topo*k/4;grade+=`<line x1="${ml}" x2="${W-mr}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${ml-8}" y="${Y(v)+4}" text-anchor="end" font-size="11" fill="var(--text3)">${brlK(v)}</text>`;}
+  for(let i=1;i<=dm;i++) if(i===1||i===dm||(i%5===0&&dm-i>1)) grade+=`<text x="${X(i)}" y="${H-12}" text-anchor="middle" font-size="11" fill="var(--text3)">${String(i).padStart(2,'0')}</text>`;
+  const bom=desvio>=0, corD=bom?'var(--success)':'var(--danger)';
+  const rot=(x,y,t,c,anc='start',tam=12)=>`<text x="${x}" y="${y}" font-size="${tam}" font-weight="600" fill="${c}" text-anchor="${anc}" style="paint-order:stroke;stroke:var(--surface);stroke-width:4px">${t}</text>`;
+  const xh=X(hoje), lado=hoje>dm*.6?['end',-10]:['start',10];
+  const svg=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Curva S de ${nomeMes(mesRef,true)}: realizado ${brl0(atual)}, planejado até aqui ${brl0(devia)}, meta ${brl0(meta.v)}">
+    <defs><linearGradient id="s21g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3987e5" stop-opacity=".38"/><stop offset="1" stop-color="#3987e5" stop-opacity="0"/></linearGradient></defs>
+    ${grade}
+    <line x1="${ml}" x2="${W-mr}" y1="${Y(meta.v)}" y2="${Y(meta.v)}" stroke="var(--warning)" stroke-dasharray="2 5" stroke-width="1.5"/>
+    ${rot(W-mr+10,Y(meta.v)-2,'Meta','var(--warning)')}${rot(W-mr+10,Y(meta.v)+13,brl0(meta.v),'var(--warning)')}
+    <path d="${linha(plan,0,dm)}" fill="none" stroke="var(--text2)" stroke-width="2" stroke-dasharray="7 6" opacity=".75"/>
+    ${hoje?`<path d="${linha(real,0,hoje)}L${xh} ${Y(0)}L${X(0)} ${Y(0)}Z" fill="url(#s21g)"/>
+    <path d="${linha(real,0,hoje)}" fill="none" stroke="#3987e5" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>`:''}
+    ${restam&&hoje?`<path d="${linha(prev,hoje,dm)}" fill="none" stroke="#3987e5" stroke-width="2.5" stroke-dasharray="3 6" stroke-linecap="round"/>
+    <circle cx="${X(dm)}" cy="${Y(proj)}" r="4.5" fill="var(--surface)" stroke="#3987e5" stroke-width="2.5"/>
+    ${Math.abs(Y(proj)-Y(meta.v))>30?rot(W-mr+10,Y(proj)-2,'Projeção','#7DB4FF')+rot(W-mr+10,Y(proj)+13,brl0(proj),'#7DB4FF'):''}`:''}
+    ${hoje&&restam?`<line x1="${xh}" x2="${xh}" y1="${mt}" y2="${Y(0)}" stroke="var(--axis)"/>${rot(xh,mt-4,'HOJE · '+String(hoje).padStart(2,'0'),'var(--text2)','middle',11)}`:''}
+    ${hoje?`<line x1="${xh}" x2="${xh}" y1="${Y(devia)}" y2="${Y(atual)}" stroke="${corD}" stroke-width="3"/>
+    <circle cx="${xh}" cy="${Y(devia)}" r="4" fill="var(--surface)" stroke="var(--text2)" stroke-width="2"/>
+    <circle cx="${xh}" cy="${Y(atual)}" r="11" fill="#3987e5" opacity=".25"/><circle cx="${xh}" cy="${Y(atual)}" r="5.5" fill="#3987e5" stroke="#fff" stroke-width="2"/>
+    ${rot(xh+lado[1],(Y(devia)+Y(atual))/2+4,(bom?'▲ +':'▼ ')+brl0(desvio),corD,lado[0],14)}`:''}
+    <line id="s21-cur" y1="${mt}" y2="${Y(0)}" stroke="var(--text3)" stroke-dasharray="3 3" visibility="hidden"/>
+    <rect id="s21-hit" x="${ml}" y="${mt}" width="${W-ml-mr}" height="${H-mt-mb}" fill="transparent"/>
+  </svg>`;
+  window.S21={dm,hoje,real,plan,prev,W,ml,mr,X};
+  const k=(t,v,s,c)=>`<div class="s21-k"><small>${t}</small><b${c?` style="color:${c}"`:''}>${v}</b><span>${s}</span></div>`;
+  return `<section class="card" id="mod-curva">
+    <div class="s21-top">
+      <div><div class="sec-title"><i class="ti ti-chart-line" aria-hidden="true"></i>Curva S · ${nomeMes(mesRef,true)}</div>
+      <div class="sec-desc">De onde estamos até onde queremos chegar: faturamento acumulado contra o ritmo planejado para bater a meta.</div></div>
+      <label style="font-size:12px;color:var(--text3)">Meta do mês (R$)<br><input type="number" id="s21-meta" min="0" step="50" value="${meta.v}" style="width:130px"> <span>${meta.origem}</span></label>
+    </div>
+    <div class="s21-kpis">
+      ${k('Onde estamos',brl0(atual),`${pct(meta.v?atual/meta.v:0)} da meta`)}
+      ${k('Onde deveríamos estar',brl0(devia),hoje?`no dia ${hoje} de ${dm}`:'o mês não começou')}
+      ${k('Deslocamento',(bom?'+':'')+brl0(desvio),devia?`${pct(Math.abs(desvio)/devia)} ${bom?'à frente':'atrás'} do plano`:'—',corD)}
+      ${k('Falta para a meta',brl0(falta),falta&&restam?`${brl0(falta/restam)} por dia nos ${restam} dias que faltam`:(falta?'mês encerrado':'meta batida'))}
+      ${k(restam?'Fechamento projetado':'Fechamento',brl0(proj),restam?'no ritmo atual':'realizado',proj>=meta.v?'var(--success)':'var(--warning)')}
+    </div>
+    <div class="s21-graf">${svg}<div class="s21-tip" id="s21-tip"></div></div>
+    <div class="s21-leg"><span><i style="background:#3987e5"></i>Realizado</span><span><i style="background:var(--text2)"></i>Planejado (curva S)</span><span><i style="background:#7DB4FF;opacity:.6"></i>Projeção</span><span><i style="background:var(--warning)"></i>Meta</span></div>
+  </section>`;
+}
+function s21Ligar(){
+  const hit=document.getElementById('s21-hit'); if(!hit) return;
+  const g=window.S21, svg=hit.ownerSVGElement, tip=document.getElementById('s21-tip'), cur=document.getElementById('s21-cur');
+  hit.addEventListener('pointermove',e=>{
+    const r=svg.getBoundingClientRect(), x=(e.clientX-r.left)*g.W/r.width;
+    const i=Math.round(clamp((x-g.ml)/(g.W-g.ml-g.mr))*g.dm);
+    cur.setAttribute('x1',g.X(i));cur.setAttribute('x2',g.X(i));cur.setAttribute('visibility','visible');
+    const tem=i<=g.hoje;
+    tip.innerHTML=`<b>Dia ${i}</b><br>Planejado: ${brl0(g.plan[i])}<br>`+(tem?`Realizado: ${brl0(g.real[i])}<br>Desvio: ${g.real[i]>=g.plan[i]?'+':''}${brl0(g.real[i]-g.plan[i])}`:(g.prev[i]!=null?`Projeção: ${brl0(g.prev[i])}`:''));
+    tip.style.display='block';
+    const px=g.X(i)*r.width/g.W; tip.style.left=Math.max(0,Math.min(r.width-tip.offsetWidth,px+12))+'px'; tip.style.top='20px';
+  });
+  hit.addEventListener('pointerleave',()=>{tip.style.display='none';cur.setAttribute('visibility','hidden');});
+  document.getElementById('s21-meta').addEventListener('change',e=>{
+    const v=parseFloat(e.target.value);
+    F.metas=F.metas||{}; if(v>0) F.metas[mesRef]=v; else delete F.metas[mesRef];
+    salvarFin(); render();
+  });
+}
+
+// ══════════════════════════════════════════════
+// ══ v21 · CONCILIAÇÃO BANCÁRIA ══
+// ══════════════════════════════════════════════
+const C21_KEY='p3d_v2_concil';
+let C21=(()=>{try{return JSON.parse(localStorage.getItem(C21_KEY)||'null');}catch(e){return null;}})()||{linhas:[],ok:{},conta:{},arquivo:'',totais:null};
+let c21Filtro='todas';
+function c21Salvar(){try{localStorage.setItem(C21_KEY,JSON.stringify(C21));}catch(e){toast('Não consegui salvar a conferência neste navegador.');}}
+const c21Num=s=>parseFloat(String(s).replace(/\./g,'').replace(',','.'));
+const C21_MES={JAN:1,FEV:2,MAR:3,ABR:4,MAI:5,JUN:6,JUL:7,AGO:8,SET:9,OUT:10,NOV:11,DEZ:12};
+
+// ── leitura do extrato ──
+function c21Script(src){return new Promise((ok,er)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>er(new Error('Sem internet para abrir o PDF. Use o extrato em CSV ou OFX.'));document.head.appendChild(s);});}
+async function c21Pdf(buf){
+  const base='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+  if(!window.pdfjsLib) await c21Script(base+'pdf.min.js');
+  pdfjsLib.GlobalWorkerOptions.workerSrc=base+'pdf.worker.min.js';
+  const pdf=await pdfjsLib.getDocument({data:buf}).promise, paginas=[];
+  for(let p=1;p<=pdf.numPages;p++){
+    const tc=await (await pdf.getPage(p)).getTextContent(), ls=[];
+    for(const it of tc.items){
+      if(!it.str.trim()) continue;
+      const x=it.transform[4], y=it.transform[5];
+      let l=ls.find(z=>Math.abs(z.y-y)<3); if(!l){l={y,i:[]};ls.push(l);}
+      l.i.push({x,s:it.str});
+    }
+    paginas.push(ls.sort((a,b)=>b.y-a.y).map(l=>l.i.sort((a,b)=>a.x-b.x).map(i=>i.s).join(' ').replace(/\s+/g,' ').trim()));
+  }
+  return c21Nubank(paginas);
+}
+function c21Nubank(paginas){
+  const linhas=[], tot={}; let data=null, sinal=null, cur=null, dono='', fim=false;
+  for(const pag of paginas){
+    if(fim) break;
+    let dentro=false;
+    for(let t of pag){
+      if(!dono){const m=/^[\d.\s]*([A-ZÀ-Ú][A-ZÀ-Ú ]{8,})$/.exec(t); if(m) dono=m[1].trim();}
+      if(!dentro){ if(/VALORES EM R\$/i.test(t)) dentro=true; continue; }
+      if(/^Tem alguma d[úu]vida/i.test(t)) break;
+      if(/^O saldo l[íi]quido/i.test(t)){fim=true;break;}
+      let m;
+      if(!data){
+        if(tot.ent===undefined&&(m=/Total de entradas \+?\s*([\d.]+,\d{2})/i.exec(t))) tot.ent=c21Num(m[1]);
+        if(tot.sai===undefined&&(m=/Total de sa[íi]das -?\s*([\d.]+,\d{2})/i.exec(t))) tot.sai=c21Num(m[1]);
+      }
+      if((m=/^(\d{2}) (JAN|FEV|MAR|ABR|MAI|JUN|JUL|AGO|SET|OUT|NOV|DEZ) (\d{4})\b\s*(.*)$/.exec(t))){
+        data=`${m[3]}-${String(C21_MES[m[2]]).padStart(2,'0')}-${m[1]}`; t=m[4]; cur=null;
+      }
+      if(!data) continue;
+      if(/^Total de entradas/i.test(t)){sinal='E';cur=null;continue;}
+      if(/^Total de sa[íi]das/i.test(t)){sinal='S';cur=null;continue;}
+      if(/^Saldo/i.test(t)){cur=null;continue;}
+      if((m=/^(.*?)\s*([\d.]*\d,\d{2})$/.exec(t))&&m[1]&&sinal){cur={data,sinal,valor:c21Num(m[2]),texto:m[1]};linhas.push(cur);}
+      else if(cur&&t) cur.texto+=' '+t;
+    }
+  }
+  return {linhas,totais:tot,dono};
+}
+function c21Csv(txt){
+  const ls=txt.replace(/^﻿/,'').split(/\r?\n/).filter(l=>l.trim()); if(!ls.length) return {linhas:[]};
+  const sep=ls[0].includes(';')?';':',';
+  const quebra=l=>{const r=[];let c='',q=false;for(const ch of l){if(ch==='"')q=!q;else if(ch===sep&&!q){r.push(c);c='';}else c+=ch;}r.push(c);return r;};
+  const cab=quebra(ls[0]).map(norm), iD=cab.findIndex(c=>c.startsWith('DATA')), iV=cab.findIndex(c=>c.startsWith('VALOR')), iT=cab.findIndex(c=>/DESCRI|HISTORICO|LANCAMENTO/.test(c));
+  if(iD<0||iV<0) throw new Error('O CSV precisa ter as colunas Data e Valor.');
+  const linhas=[];
+  for(const l of ls.slice(1)){
+    const c=quebra(l); let d=/^(\d{2})\/(\d{2})\/(\d{4})/.exec(c[iD]||''); d=d?`${d[3]}-${d[2]}-${d[1]}`:(c[iD]||'').slice(0,10);
+    let v=String(c[iV]||'').replace(/[R$\s]/g,''); v=v.includes(',')?c21Num(v):parseFloat(v);
+    if(dt(d)&&v) linhas.push({data:d,sinal:v>0?'E':'S',valor:Math.abs(v),texto:c[iT]||''});
+  }
+  return {linhas};
+}
+function c21Ofx(txt){
+  const linhas=[];
+  for(const b of txt.split(/<STMTTRN>/i).slice(1)){
+    const g=n=>((new RegExp('<'+n+'>([^<\\r\\n]*)','i')).exec(b)||[])[1]||'';
+    const d=g('DTPOSTED'), v=parseFloat(g('TRNAMT').replace(',','.'));
+    if(d.length>=8&&v) linhas.push({data:`${d.slice(0,4)}-${d.slice(4,6)}-${d.slice(6,8)}`,sinal:v>0?'E':'S',valor:Math.abs(v),texto:(g('MEMO')||g('NAME')).trim()});
+  }
+  return {linhas};
+}
+async function c21Importar(file){
+  try{
+    let r;
+    if(/\.pdf$/i.test(file.name)) r=await c21Pdf(new Uint8Array(await file.arrayBuffer()));
+    else{const t=await file.text(); r=/<OFX>|<STMTTRN>/i.test(t)?c21Ofx(t):c21Csv(t);}
+    if(!r.linhas.length) throw new Error('Não encontrei movimentações nesse arquivo.');
+    const n={};
+    for(const l of r.linhas){
+      const base=`${l.data}|${l.sinal}|${l.valor.toFixed(2)}|${norm(l.texto).slice(0,50)}`;
+      n[base]=(n[base]||0)+1; l.id=base+'|'+n[base];
+      l.propria=/RDB|RESGATE|APLICACAO/.test(norm(l.texto))||!!(r.dono&&norm(l.texto).includes(norm(r.dono)));
+    }
+    C21.linhas=r.linhas; C21.arquivo=file.name; C21.totais=r.totais&&r.totais.ent!=null?r.totais:null;
+    c21Salvar(); render(); toast(`${r.linhas.length} movimentações lidas.`);
+    document.getElementById('mod-concil').scrollIntoView();
+  }catch(e){console.error(e);toast(e.message||'Não consegui ler o extrato.');}
+}
+
+// ── cruzamento com o CRM ──
+function c21Registros(){
+  const R=[], cent=v=>Math.round((+v||0)*100);
+  for(const v of D.vendas){
+    const dv=dt(v.data); if(!dv||!(+v.valor)) continue;
+    const pago=v.recebido===true||(v.recebido!==false&&!!v.data_recebimento);
+    R.push({k:'v'+v.id,sinal:'E',nome:String(v.cliente||'').trim(),desc:v.produto||'',c:cent(v.valor),d:dt(v.data_recebimento)||dv,dBase:dv,pago,pgto:v.pgto,onde:'Venda'});
+  }
+  const grupos=new Map();
+  for(const s of D.saidas){const k=s.grupo||('s'+s.id);if(!grupos.has(k))grupos.set(k,[]);grupos.get(k).push(s);}
+  for(const [k,g] of grupos){
+    const s=g[0], d=dt(s.data_pgto)||dt(s.data)||dt(s.venc); if(!d) continue;
+    R.push({k,sinal:'S',nome:String(s.forn||'').trim(),desc:g.length>1?`Grupo: ${g.map(x=>x.desc).join(' + ')}`:(s.desc||''),c:soma(g,x=>cent(x.valor)),d,dBase:dt(s.data)||d,pago:g.every(x=>x.pago),pgto:s.pgto,onde:'Saída'});
+  }
+  for(const p of D.patrimonio){
+    const d=dt(p.data), tot=+p.valor_total||0; if(!d||!tot||(+p.parcelas||1)>1) continue;
+    R.push({k:'p'+p.id,sinal:'S',nome:'',desc:p.item||'',c:cent(tot),d,dBase:d,pago:true,pgto:p.forma_pgto,onde:'Patrimônio'});
+  }
+  return R;
+}
+// acha um conjunto de registros cuja soma dá o valor do banco (folga de 2 centavos)
+function c21Soma(cands,alvo,min){
+  const l=cands.slice(0,22), resto=Array(l.length+1).fill(0);
+  for(let i=l.length-1;i>=0;i--) resto[i]=resto[i+1]+l[i].c;
+  let achado=null, passos=0;
+  (function busca(i,s,sel){
+    if(achado||++passos>400000) return;
+    if(Math.abs(alvo-s)<=2&&sel.length>=min){achado=sel.slice();return;}
+    if(i>=l.length||s>alvo+2||s+resto[i]<alvo-2) return;
+    sel.push(l[i]); busca(i+1,s+l[i].c,sel); sel.pop(); busca(i+1,s,sel);
+  })(0,0,[]);
+  return achado;
+}
+function c21Conferir(){
+  const R=c21Registros(), usado=new Set(), res=new Map();
+  const nomeBate=(r,l)=>norm(r.nome).split(' ').some(p=>p.length>3&&norm(l.texto).includes(p));
+  const dias=(a,b)=>diffDias(a,b);
+  const fechar=(l,itens,tipo)=>{itens.forEach(r=>usado.add(r.k));res.set(l.id,{itens,tipo});};
+  const vale=l=>!(C21.conta[l.id]!==undefined?!C21.conta[l.id]:l.propria);
+  const ls=C21.linhas.filter(vale);
+  // 1) um para um, já baixado, até 5 dias
+  for(const l of ls){
+    const c=Math.round(l.valor*100), d=dt(l.data);
+    const m=R.filter(r=>!usado.has(r.k)&&r.sinal===l.sinal&&r.pago&&r.c===c&&Math.abs(dias(r.d,d))<=5)
+      .sort((a,b)=>(nomeBate(b,l)-nomeBate(a,l))||Math.abs(dias(a.d,d))-Math.abs(dias(b.d,d)))[0];
+    if(m) fechar(l,[m],'ok');
+  }
+  // 2) soma de lançamentos baixados do mesmo nome, até 5 dias  3) com baixa faltando ou data diferente
+  for(const soBaixados of [true,false]){
+    for(const l of ls){
+      if(res.has(l.id)) continue;
+      const alvo=Math.round(l.valor*100), d=dt(l.data);
+      const cands=R.filter(r=>!usado.has(r.k)&&r.sinal===l.sinal&&(soBaixados
+          ?r.pago&&Math.abs(dias(r.d,d))<=5
+          :(dias(r.dBase,d)<=3&&dias(d,r.dBase)<=60)||Math.abs(dias(r.d,d))<=10))
+        .sort((a,b)=>Math.abs(dias(a.dBase,d))-Math.abs(dias(b.dBase,d))||b.c-a.c);
+      const porNome=new Map();
+      for(const r of cands){const k=norm(r.nome)||r.k;if(!porNome.has(k))porNome.set(k,[]);porNome.get(k).push(r);}
+      let achado=null;
+      for(const g of [...porNome.values()].filter(g=>nomeBate(g[0],l))){achado=c21Soma(g,alvo,1);if(achado)break;}
+      if(!achado&&!soBaixados){const um=cands.find(r=>Math.abs(r.c-alvo)<=1&&Math.abs(dias(r.dBase,d))<=15);if(um)achado=[um];}
+      if(!achado&&l.sinal==='S') achado=c21Soma(cands.filter(r=>Math.abs(dias(r.dBase,d))<=7),alvo,2);
+      if(achado) fechar(l,achado,soBaixados?'ok':'ajuste');
+    }
+  }
+  const datas=C21.linhas.map(l=>l.data).sort(), ini=dt(datas[0]), fim=dt(datas[datas.length-1]);
+  const soCrm=ini?R.filter(r=>!usado.has(r.k)&&r.pago&&r.d>=ini&&r.d<=fim&&r.pgto!=='Dinheiro'):[];
+  return {res,soCrm,ini,fim,vale};
+}
+
+// ── tela ──
+function c21Item(r,l){
+  const avisos=[];
+  if(!r.pago) avisos.push('<b style="color:var(--warning)">falta dar baixa</b>');
+  else if(Math.abs(diffDias(r.d,dt(l.data)))>1) avisos.push(`<b style="color:var(--warning)">baixa em ${diaMes(r.d)}, banco em ${diaMes(dt(l.data))}</b>`);
+  return `<div class="c21-det">${r.onde} ${diaMes(r.dBase)} · ${esc(r.nome?r.nome+' · ':'')}${esc(r.desc)} · ${brl(r.c/100)}${avisos.length?' · '+avisos.join(' · '):''}</div>`;
+}
+function c21Dica(l){
+  if(l.sinal!=='S') return '';
+  const f=D.filamentos.filter(x=>Math.abs((+x.preco||0)-l.valor)<0.006);
+  return f.length?`<div class="c21-det">Dica: o filamento ${esc(f.map(x=>`${x.tipo} ${x.cor}`).join(', '))} tem esse preço. Falta lançar em Saídas.</div>`:'';
+}
+function c21Sec(){
+  let h=`<section class="card" id="mod-concil">${cabecalho('ti-checklist','Conciliação bancária','Importe o extrato (PDF do Nubank, CSV ou OFX). O painel cruza com vendas, saídas e patrimônio do CRM. Ele não altera o CRM: os ajustes são feitos lá.')}
+    <div class="c21-acts">
+      <button class="btn btn-primary" id="c21-imp"><i class="ti ti-upload" aria-hidden="true"></i>Importar extrato</button>
+      <input type="file" id="c21-file" accept=".pdf,.csv,.ofx,application/pdf" hidden>`;
+  if(!C21.linhas.length) return h+`</div><div class="vazio">Nenhum extrato importado ainda.</div></section>`;
+  const {res,soCrm,ini,fim,vale}=c21Conferir();
+  const linhas=C21.linhas.map(l=>{
+    const conta=vale(l), m=res.get(l.id), st=!conta?'propria':m?m.tipo:'sem';
+    return {l,m,st,ok:!!C21.ok[l.id],conta};
+  });
+  const cont=st=>linhas.filter(x=>x.st===st&&!x.ok).length;
+  const filtros=[['todas','Todas',linhas.length],['pend','A validar',linhas.filter(x=>!x.ok&&x.conta).length],['div','Divergências',cont('ajuste')+cont('sem')]];
+  h+=filtros.map(([k,t,n])=>`<button class="btn btn-sm${c21Filtro===k?' btn-primary':''}" data-c21f="${k}">${t} (${n})</button>`).join('')
+    +`<span style="font-size:12px;color:var(--text3);margin-left:auto">${esc(C21.arquivo)} · ${dataBR(ini)} a ${dataBR(fim)}</span></div>`;
+  const ent=soma(C21.linhas.filter(l=>l.sinal==='E'),l=>l.valor), sai=soma(C21.linhas.filter(l=>l.sinal==='S'),l=>l.valor);
+  if(C21.totais){
+    const bate=Math.abs(ent-C21.totais.ent)<0.02&&Math.abs(sai-C21.totais.sai)<0.02;
+    h+=`<div class="c21-det" style="margin-bottom:8px">Entradas ${brl(ent)} · Saídas ${brl(sai)} · ${bate?'<b style="color:var(--success)">leitura confere com os totais do extrato</b>':`<b style="color:var(--danger)">atenção: o extrato informa ${brl(C21.totais.ent)} e ${brl(C21.totais.sai)}; confira no PDF</b>`}</div>`;
+  }
+  const badge={ok:['c21-v','Confere'],ajuste:['c21-a','Ajustar no CRM'],sem:['c21-r','Sem lançamento'],propria:['c21-n','Própria']};
+  const vis=linhas.filter(x=>c21Filtro==='todas'||(c21Filtro==='pend'&&!x.ok&&x.conta)||(c21Filtro==='div'&&!x.ok&&(x.st==='ajuste'||x.st==='sem')));
+  h+=`<div class="c21-scroll"><table class="c21-t"><thead><tr><th>OK</th><th>Data</th><th>Extrato e correspondência no CRM</th><th style="text-align:right">Valor</th><th>Situação</th></tr></thead><tbody>`
+    +vis.map(({l,m,st,ok,conta})=>`<tr class="${ok?'c21-ok':''}">
+      <td><input type="checkbox" data-c21ok="${esc(l.id)}"${ok?' checked':''} aria-label="Validado"></td>
+      <td style="white-space:nowrap">${diaMes(dt(l.data))}</td>
+      <td>${esc(l.texto.split(' - ')[0])}${m&&conta?m.itens.map(r=>c21Item(r,l)).join('')+(m.itens.length>1?`<div class="c21-det">Soma de ${m.itens.length} lançamentos: ${brl(soma(m.itens,r=>r.c)/100)}</div>`:''):''}${!m&&conta?c21Dica(l):''}
+        <div><a href="#" class="c21-det" data-c21conta="${esc(l.id)}">${conta?'é movimentação própria':'conferir esta linha'}</a></div></td>
+      <td style="text-align:right;white-space:nowrap;color:var(--${l.sinal==='E'?'success':'danger'})">${l.sinal==='E'?'+':'−'}${brl(l.valor)}</td>
+      <td><span class="c21-b ${badge[st][0]}">${badge[st][1]}</span></td></tr>`).join('')
+    +(vis.length?'':'<tr><td colspan="5" class="c21-det">Nada a mostrar neste filtro.</td></tr>')+`</tbody></table></div>`;
+  if(soCrm.length){
+    h+=`<div class="sec-title sm" style="margin-top:18px"><i class="ti ti-alert-triangle" aria-hidden="true"></i>Baixado no CRM no período, mas não está neste extrato (${soCrm.filter(r=>!C21.ok[r.k]).length} a validar)</div>
+    <div class="c21-scroll"><table class="c21-t"><thead><tr><th>OK</th><th>Data</th><th>Lançamento</th><th style="text-align:right">Valor</th></tr></thead><tbody>`
+    +soCrm.sort((a,b)=>a.d-b.d).map(r=>`<tr class="${C21.ok[r.k]?'c21-ok':''}"><td><input type="checkbox" data-c21ok="${esc(r.k)}"${C21.ok[r.k]?' checked':''} aria-label="Validado"></td><td>${diaMes(r.d)}</td>
+      <td>${r.onde} · ${esc(r.nome?r.nome+' · ':'')}${esc(r.desc)}<div class="c21-det">${esc(r.pgto||'')}</div></td><td style="text-align:right;white-space:nowrap">${r.sinal==='E'?'+':'−'}${brl(r.c/100)}</td></tr>`).join('')+`</tbody></table></div>`;
+  }
+  return h+`<p class="hint">As marcas de OK ficam salvas neste navegador.</p></section>`;
+}
+function c21Ligar(){
+  const s=document.getElementById('mod-concil'); if(!s) return;
+  const f=s.querySelector('#c21-file');
+  s.querySelector('#c21-imp').onclick=()=>f.click();
+  f.onchange=()=>{if(f.files[0]) c21Importar(f.files[0]);};
+  const refazer=()=>{s.outerHTML=c21Sec();c21Ligar();};
+  s.querySelectorAll('[data-c21f]').forEach(b=>b.onclick=()=>{c21Filtro=b.dataset.c21f;refazer();});
+  s.querySelectorAll('[data-c21ok]').forEach(c=>c.onchange=()=>{if(c.checked)C21.ok[c.dataset.c21ok]=true;else delete C21.ok[c.dataset.c21ok];c21Salvar();refazer();});
+  s.querySelectorAll('[data-c21conta]').forEach(a=>a.onclick=e=>{e.preventDefault();const id=a.dataset.c21conta,l=C21.linhas.find(x=>x.id===id);const agora=C21.conta[id]!==undefined?C21.conta[id]:!l.propria;C21.conta[id]=!agora;c21Salvar();refazer();});
+}
+
+function v21Painel(){
+  const app=document.getElementById('app'); if(!D||!M||document.getElementById('mod-concil')) return;
+  try{
+    const nav=app.querySelector('.nav-chips');
+    if(nav){
+      nav.insertAdjacentHTML('afterbegin','<a class="chip" href="#mod-curva"><i class="ti ti-chart-line" aria-hidden="true"></i>Curva S</a><a class="chip" href="#mod-concil"><i class="ti ti-checklist" aria-hidden="true"></i>Conciliação</a>');
+      nav.insertAdjacentHTML('afterend',s21Sec()+c21Sec());
+    }else app.insertAdjacentHTML('beforeend',s21Sec()+c21Sec());
+    s21Ligar(); c21Ligar();
+  }catch(e){console.error(e);toast('Erro na curva S / conciliação: '+e.message);}
+}
+const v21_render=render;
+render=function(){v21_render();v21Painel();};
+v21Painel();
+</script>
 <script src="https://accounts.google.com/gsi/client" async defer onload="driveInit()"></script>
 </body>
 </html>
