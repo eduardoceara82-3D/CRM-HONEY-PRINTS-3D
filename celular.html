@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Honey Prints">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>Honey Prints</title>
+<style>
+:root{--bg:#F5F5F3;--card:#fff;--text:#1A1A18;--muted:#77766F;--line:#E6E4DE;--mel:#B7770D;--mel-bg:#FCF0D8;--ok:#0F6E56;--ok-bg:#E1F5EE;--bad:#A32D2D;--bad-bg:#FCEBEB}
+@media(prefers-color-scheme:dark){:root{--bg:#000;--card:#12141a;--text:#F2F4F7;--muted:#8B93A0;--line:#232830;--mel:#F2B33D;--mel-bg:#2b2110;--ok:#5FD0A8;--ok-bg:#0d2a21;--bad:#F08A8A;--bad-bg:#2e1414}}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{font:16px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--bg);color:var(--text);padding:0 0 calc(76px + env(safe-area-inset-bottom))}
+header{position:sticky;top:0;background:var(--bg);padding:calc(14px + env(safe-area-inset-top)) 16px 10px;display:flex;justify-content:space-between;align-items:center;z-index:2}
+h1{font-size:26px}
+button,select,input{font:inherit;color:inherit}
+.sync{background:var(--mel-bg);color:var(--mel);border:0;border-radius:99px;padding:8px 14px;font-size:13px;font-weight:600}
+#fonte{padding:0 16px 8px;font-size:12px;color:var(--muted)}
+main{padding:0 16px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+.kpi,.list{background:var(--card);border-radius:16px}
+.kpi{padding:14px}
+.kpi small{color:var(--muted);font-size:12px;display:block}
+.kpi b{font-size:22px;display:block;margin-top:2px}
+h2{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin:18px 4px 8px}
+.list{overflow:hidden;margin-bottom:8px}
+.row{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)}
+.row:last-child{border:0}
+.row div:first-child{min-width:0}
+.row p{font-size:12px;color:var(--muted)}
+.row strong{font-weight:600;overflow-wrap:anywhere}
+.val{text-align:right;white-space:nowrap;font-weight:600}
+.tag{display:inline-block;font-size:11px;font-weight:600;border-radius:99px;padding:2px 8px;background:var(--mel-bg);color:var(--mel)}
+.tag.ok{background:var(--ok-bg);color:var(--ok)}.tag.bad{background:var(--bad-bg);color:var(--bad)}
+input[type=search],select{width:100%;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px 14px;margin-bottom:10px;font-size:16px}
+.seg{display:flex;background:var(--line);border-radius:10px;padding:2px;margin-bottom:10px}
+.seg button{flex:1;border:0;background:none;padding:7px;border-radius:8px;font-size:14px}
+.seg button.on{background:var(--card);font-weight:600}
+a.call{color:var(--mel);text-decoration:none;font-weight:600}
+.empty{padding:24px;text-align:center;color:var(--muted);font-size:14px}
+nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--line);display:flex;padding:6px 0 calc(6px + env(safe-area-inset-bottom));z-index:3}
+nav button{flex:1;border:0;background:none;color:var(--muted);font-size:11px;font-weight:600}
+nav button span{display:block;font-size:21px;line-height:1.4;filter:grayscale(1);opacity:.6}
+nav button.on{color:var(--mel)}nav button.on span{filter:none;opacity:1}
+</style>
+</head>
+<body>
+<header><h1 id="titulo">Painel</h1><button class="sync" id="btnSync">Conectar Drive</button></header>
+<div id="fonte"></div>
+<main id="tela"></main>
+<nav id="nav"></nav>
+<script src="dados-previa.js" onerror="this.remove()"></script>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<script>
+// Primeira versão: SOMENTE CONSULTA. Nada aqui grava no CRM nem no Google Drive.
+const CLIENT_ID='667059652451-lpo17irba19url3uf4ulnlh8kb5okqkj.apps.googleusercontent.com';
+const ABAS=[['painel','📊','Painel'],['agenda','🗓️','Agenda'],['vendas','🛒','Vendas'],['estoque','📦','Estoque'],['mais','👥','Mais']];
+let S=null, origem='', aba='painel', mes='todos', sub={estoque:'produtos',mais:'clientes'}, busca='';
+
+const $=id=>document.getElementById(id);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num=v=>Number(v)||0;
+const rs=v=>num(v).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const dt=s=>s?new Date(String(s).length===10?s+'T00:00':s).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'}):'—';
+const lista=k=>(S&&S[k])||[];
+const soma=(a,f)=>a.reduce((t,x)=>t+num(f(x)),0);
+const bate=(...c)=>!busca||c.join(' ').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().includes(busca.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase());
+const linha=(t,s,v)=>`<div class="row"><div><strong>${t}</strong><p>${s}</p></div><div class="val">${v}</div></div>`;
+const bloco=(a)=>`<div class="list">${a.length?a.join(''):'<div class="empty">Nada por aqui.</div>'}</div>`;
+const kpi=(r,v)=>`<div class="kpi"><small>${r}</small><b>${v}</b></div>`;
+const seg=(tela,ops)=>`<div class="seg">${ops.map(([k,r])=>`<button class="${sub[tela]===k?'on':''}" data-sub="${k}">${r}</button>`).join('')}</div>`;
+const campoBusca=()=>`<input type="search" id="busca" placeholder="Buscar" value="${esc(busca)}">`;
+
+const telas={
+  painel(){
+    const meses=[...new Set(lista('vendas').map(v=>(v.data||'').slice(0,7)).filter(Boolean))].sort().reverse();
+    const noMes=d=>mes==='todos'||(d||'').slice(0,7)===mes;
+    const v=lista('vendas').filter(x=>noMes(x.data)), p=lista('producao').filter(x=>noMes(x.data)), s=lista('saidas').filter(x=>noMes(x.data));
+    const baixos=lista('filamentos').filter(f=>f.peso_restante/f.peso_total<0.15);
+    const nomeMes=m=>new Date(m+'-01T00:00').toLocaleDateString('pt-BR',{month:'long',year:'numeric'});
+    return `<select id="mes"><option value="todos">Todos os períodos</option>${meses.map(m=>`<option value="${esc(m)}" ${m===mes?'selected':''}>${nomeMes(m)}</option>`).join('')}</select>
+    <div class="grid">${kpi('Faturamento',rs(soma(v,x=>x.valor)))}${kpi('Vendas',v.length)}
+    ${kpi('A receber',rs(soma(v.filter(x=>x.recebido===false),x=>x.valor)))}${kpi('Contas a pagar',rs(soma(s.filter(x=>!x.pago),x=>x.valor)))}
+    ${kpi('Peças produzidas',soma(p,x=>x.qtd))}${kpi('Em estoque',soma(lista('estoque'),x=>x.qtd)+' un')}</div>
+    <h2>Filamentos acabando (${baixos.length})</h2>${bloco(baixos.map(f=>linha(esc(f.tipo+' '+f.cor),esc(f.marca),`<span class="tag bad">${Math.round(num(f.peso_restante))} g</span>`)))}`;
+  },
+  agenda(){
+    const a=lista('agendamentos').filter(x=>x.status==='agendado').sort((x,y)=>new Date(x.fim)-new Date(y.fim));
+    return `<h2>Em produção / agendado</h2>${bloco(a.map(x=>linha(esc(x.produto),
+      `${num(x.qtdProd||x.qtd)} un · ${esc(x.impressora)}${x.cliente?' · '+esc(x.cliente):''}<br>Entrega ${dt(x.entrega||x.prazo)}`,
+      new Date(x.fim)<new Date()?'<span class="tag ok">Pronto</span>':`<span class="tag">termina ${dt(x.fim)}</span>`)))}`;
+  },
+  vendas(){
+    const v=lista('vendas').filter(x=>bate(x.produto,x.cliente,x.canal)).sort((a,b)=>String(b.data).localeCompare(String(a.data))||b.id-a.id);
+    return campoBusca()+`<div id="res">${bloco(v.slice(0,80).map(x=>linha(esc(x.produto),`${dt(x.data)} · ${num(x.qtd)} un · ${esc(x.cliente||x.canal)}`,
+      `${rs(x.valor)}${x.recebido===false?'<br><span class="tag bad">a receber</span>':''}`)))}</div>`;
+  },
+  estoque(){
+    const corpo=sub.estoque==='produtos'
+      ?lista('estoque').filter(e=>bate(e.produto,e.material)).sort((a,b)=>String(a.produto).localeCompare(b.produto)).map(e=>linha(esc(e.produto),`${esc(e.material)} · ${rs(e.preco)}`,`<span class="tag ${e.qtd>0?'ok':'bad'}">${num(e.qtd)} un</span>`))
+      :lista('filamentos').filter(f=>bate(f.tipo,f.cor,f.marca)).sort((a,b)=>a.peso_restante/a.peso_total-b.peso_restante/b.peso_total).map(f=>linha(esc(f.tipo+' '+f.cor),esc(f.marca),`<span class="tag ${f.peso_restante/f.peso_total<0.15?'bad':'ok'}">${Math.round(num(f.peso_restante))} g</span>`));
+    return seg('estoque',[['produtos','Produtos'],['filamentos','Filamentos']])+campoBusca()+`<div id="res">${bloco(corpo)}</div>`;
+  },
+  mais(){
+    const corpo=sub.mais==='clientes'
+      ?lista('clientes').filter(c=>bate(c.nome,c.telefone)).sort((a,b)=>String(a.nome).localeCompare(b.nome)).map(c=>{
+        const tel=String(c.telefone||'').replace(/\D/g,'');
+        return linha(esc(c.nome),esc(c.telefone||'sem telefone'),tel.length>=10?`<a class="call" href="https://wa.me/${tel.length<=11?'55':''}${tel}" target="_blank" rel="noopener">WhatsApp</a>`:'');})
+      :lista('saidas').filter(s=>bate(s.desc,s.forn,s.cat)).sort((a,b)=>Number(!!a.pago)-Number(!!b.pago)||String(b.venc||b.data).localeCompare(String(a.venc||a.data))).slice(0,80).map(s=>linha(esc(s.desc),`${esc(s.cat)} · ${dt(s.venc||s.data)}`,`${rs(s.valor)}<br><span class="tag ${s.pago?'ok':'bad'}">${s.pago?'pago':'a pagar'}</span>`));
+    return seg('mais',[['clientes','Clientes'],['saidas','Despesas']])+campoBusca()+`<div id="res">${bloco(corpo)}</div>`;
+  }
+};
+
+function desenhar(){
+  $('titulo').textContent=ABAS.find(a=>a[0]===aba)[2];
+  $('nav').innerHTML=ABAS.map(([k,i,r])=>`<button class="${k===aba?'on':''}" data-aba="${k}"><span>${i}</span>${r}</button>`).join('');
+  $('fonte').textContent=S?origem+' · somente consulta':'';
+  $('tela').innerHTML=S?telas[aba]():'<div class="empty">Toque em <b>Conectar Drive</b> para ver os dados do seu CRM.</div>';
+}
+
+document.addEventListener('click',e=>{
+  const a=e.target.closest('[data-aba]'), s=e.target.closest('[data-sub]');
+  if(a){aba=a.dataset.aba;busca='';desenhar();scrollTo(0,0);}
+  if(s){sub[aba]=s.dataset.sub;busca='';desenhar();}
+});
+document.addEventListener('change',e=>{if(e.target.id==='mes'){mes=e.target.value;desenhar();}});
+document.addEventListener('input',e=>{
+  if(e.target.id!=='busca')return;
+  busca=e.target.value;
+  const t=document.createElement('div'); t.innerHTML=telas[aba]();
+  $('res').innerHTML=t.querySelector('#res').innerHTML;
+});
+
+// ── Google Drive (mesmo arquivo que o CRM do computador sincroniza) ──
+let tokenClient=null;
+async function baixarDoDrive(token){
+  const h={headers:{Authorization:'Bearer '+token}};
+  const r=await fetch("https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=name%3D%27crm_data.json%27&fields=files(id,modifiedTime)",h);
+  if(!r.ok)throw new Error('busca');
+  const f=(await r.json()).files?.[0];
+  if(!f)throw new Error('vazio');
+  const d=await fetch(`https://www.googleapis.com/drive/v3/files/${f.id}?alt=media`,h);
+  if(!d.ok)throw new Error('download');
+  S=await d.json();
+  origem='Drive, atualizado em '+new Date(f.modifiedTime).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'});
+}
+$('btnSync').onclick=()=>{
+  if(!window.google?.accounts){alert('Sem acesso ao Google agora. Verifique a internet.');return;}
+  tokenClient=tokenClient||google.accounts.oauth2.initTokenClient({
+    client_id:CLIENT_ID, scope:'https://www.googleapis.com/auth/drive.appdata',
+    callback:async r=>{
+      if(r.error)return;
+      try{await baixarDoDrive(r.access_token);$('btnSync').textContent='Atualizar';desenhar();}
+      catch(e){alert(e.message==='vazio'?'Não achei dados do CRM nesta conta Google.':'Não consegui ler o Drive.');}
+    }
+  });
+  tokenClient.requestAccessToken({prompt:''});
+};
+
+// Dados iniciais: prévia local, ou o CRM salvo neste mesmo navegador.
+if(window.HP_PREVIA){S=window.HP_PREVIA.dados;origem='Prévia com o backup de '+window.HP_PREVIA.data;}
+else{try{const l=localStorage.getItem('p3d_v2');if(l){S=JSON.parse(l);origem='Dados deste navegador';}}catch(e){}}
+desenhar();
+</script>
+</body>
+</html>
