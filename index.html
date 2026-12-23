@@ -255,7 +255,7 @@ tr:hover td{background:var(--bg)}
     <div class="sidebar-brand">
       <div class="brand-logo">
         <div class="brand-icon"><i class="ti ti-printer" aria-hidden="true"></i></div>
-        <div><div class="brand-name">Print3D CRM</div><div class="brand-tagline">Atualizado 22/12/26 · v21</div></div>
+        <div><div class="brand-name">Print3D CRM</div><div class="brand-tagline">Atualizado 22/12/26 · v22</div></div>
       </div>
     </div>
     <nav class="sidebar-nav" aria-label="Menu principal">
@@ -3771,7 +3771,8 @@ function saveEditProducao(id){
   const velhas=prodRowsPorUn(p), multi=Array.isArray(p.filamentos)&&p.filamentos.length;
   velhas.forEach(r=>reverterFilamento(r.filamento_id, multi?+(r.gramas*p.qtd).toFixed(2):(p.gramasTotal||0)));
   const mesmoNome=nk(p.produto)===nk(nome), qtdAnt=p.qtd;
-  const exOld=S.estoque.find(e=>nk(e.produto)===nk(p.produto));
+  const semEstoque=(S.agendamentos||[]).some(x=>x.producaoId===p.id&&x.status==='agendado'&&x.estoquePendente);
+  const exOld=semEstoque?null:S.estoque.find(e=>nk(e.produto)===nk(p.produto));
   if(exOld&&!mesmoNome) exOld.qtd=Math.max(0,exOld.qtd-p.qtd);   // mesmo nome: só ajusta a diferença (abaixo)
   // 2) aplica novos valores
   const gUn=+rows.reduce((a,r)=>a+r.gramas,0).toFixed(2);
@@ -3780,7 +3781,8 @@ function saveEditProducao(id){
     preco_venda:parseFloat(v('ep-preco'))||0,data:v('ep-data')||p.data});
   rows.forEach(r=>{const f=S.filamentos.find(x=>x.id===r.filamento_id); if(f) f.peso_restante=Math.max(0,+(f.peso_restante-r.gramas*qtd).toFixed(2));});
   const exNew=S.estoque.find(e=>nk(e.produto)===nk(nome));
-  if(exNew){exNew.qtd=Math.max(0,exNew.qtd+(mesmoNome?qtd-qtdAnt:qtd)); if(p.preco_venda) exNew.preco=p.preco_venda;}
+  if(semEstoque){ /* entra na baixa */ }
+  else if(exNew){exNew.qtd=Math.max(0,exNew.qtd+(mesmoNome?qtd-qtdAnt:qtd)); if(p.preco_venda) exNew.preco=p.preco_venda;}
   else S.estoque.push({id:S.nextId++,produto:nome,qtd,material:p.material,preco:p.preco_venda});
   // 3) agendamento vinculado acompanha
   const a=(S.agendamentos||[]).find(x=>x.producaoId===p.id&&x.status==='agendado');
@@ -5023,7 +5025,7 @@ function abrirLancarProducao(idx,agendar){
       <div class="form-group"><label class="form-label">Data do lançamento (contratação do pedido)</label><input class="form-control" id="lp-data" type="date" value="${agDataLocal(new Date())}"></div>
       <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;margin:14px 0 10px;cursor:pointer">
         <input type="checkbox" id="lp-agendar" ${agendar?'checked':''} onchange="agAlternar(${idx})" style="width:16px;height:16px">
-        📅 Agendar impressão (a venda é lançada quando você der o recebimento)
+        📅 Agendar impressão (o estoque entra quando você der a baixa na produção)
       </label>
       ${agCamposHtml(idx,agendar)}
       <label id="lp-venda-label" style="display:${agendar?'none':'flex'};align-items:center;gap:8px;font-size:13px;font-weight:500;margin:14px 0 10px;cursor:pointer">
@@ -5198,7 +5200,8 @@ function confirmarLancarProducao(idx){
 
   // 3) Alimenta o Estoque
   const ex=S.estoque.find(e=>nk(e.produto)===nk(p.produto));
-  if(ex){ ex.qtd+=qtd; if(p.fin_varejo>0) ex.preco=p.fin_varejo; }
+  if(agendar){ /* v22: entra no estoque só na Baixa na produção */ }
+  else if(ex){ ex.qtd+=qtd; if(p.fin_varejo>0) ex.preco=p.fin_varejo; }
   else S.estoque.push({id:S.nextId++,produto:p.produto,qtd,material,preco:p.fin_varejo});
 
   let msg=`✅ ${qtd}x ${p.produto}${E.modo==='placa'?` (${E.n} placa${E.n>1?'s':''})`:''} lançado em Produção! ${gramasTotal}g descontados.`;
@@ -5363,7 +5366,7 @@ function agRegistrar(p,qtd,x,prod,filRows,emb,etq){
     impressora_id:x.imp.id, impressora:x.imp.marca, horas:+x.horas.toFixed(2),
     placas:x.placas, inicio:x.placas[0][0], fim:x.fim,
     entrega:x.entrega, prazo:x.prazo, tipo:x.tipo, valor:x.valor,
-    status:'agendado', producaoId:prod.id, vendaId:null,
+    status:'agendado', producaoId:prod.id, vendaId:null, estoquePendente:true,
     consumo:{filamentos:filRows.map(r=>({filamento_id:r.filamento_id,gramas:+(r.gramas*qtd).toFixed(2)})),emb,etq},
   });
 }
@@ -5463,7 +5466,7 @@ function agCancelar(id){
   const prod=S.producao.find(x=>x.id===a.producaoId);
   if(prod){
     const e=S.estoque.find(x=>nk(x.produto)===nk(prod.produto));
-    if(e)e.qtd=Math.max(0,e.qtd-prod.qtd);
+    if(e&&!a.estoquePendente)e.qtd=Math.max(0,e.qtd-prod.qtd);
     (a.consumo?.filamentos||[]).forEach(r=>reverterFilamento(r.filamento_id,r.gramas));
     const emb=a.consumo?.emb&&S.embalagens.find(x=>x.id===a.consumo.emb.id);
     if(emb)emb.qtd_estoque=(emb.qtd_estoque||0)+a.consumo.emb.qtd;
@@ -5620,7 +5623,7 @@ function agGanttHtml(ativos){
 function renderAgenda(){
   agMonitorar();
   const ativos=agLista().filter(a=>a.status==='agendado').sort((a,b)=>new Date(a.fim)-new Date(b.fim));
-  const feitos=agLista().filter(a=>a.status==='recebido').slice(-10).reverse();
+  const feitos=agLista().filter(a=>a.status==='recebido'||a.status==='baixado').sort((a,b)=>String(a.recebidoHora||a.recebidoEm||'').localeCompare(String(b.recebidoHora||b.recebidoEm||''))).slice(-10).reverse();
   const agora=Date.now();
   const situacao=a=>{
     if(a.prazo&&(a.entrega>a.prazo||agDataLocal(new Date())>a.prazo))return['b-low','Atrasado'];
@@ -5655,11 +5658,11 @@ function renderAgenda(){
         <td>${bstE(a.cliente||'—')}</td><td style="font-weight:500">${a.qtd}x ${bstE(a.produto)}${a.qtdProd>a.qtd?`<div style="font-weight:400;font-size:11px;color:var(--warning)">produz ${a.qtdProd} · ${a.qtdProd-a.qtd} sobram no estoque</div>`:''}${(a.placas||[]).length>1?`<div style="font-weight:400;font-size:11px;color:var(--text3)">${a.placas.map((p,i)=>`Placa ${i+1}: ${agHora(p[0])}–${agHora(p[1])}`).join(" · ")}</div>`:""}</td><td>${bstE(a.impressora)}</td>
         <td style="white-space:nowrap">${agDiaHora(a.inicio)}</td><td style="white-space:nowrap">${agDiaHora(a.fim)}</td><td style="font-weight:600;white-space:nowrap">${agDia(a.entrega)} ${agHora(a.fim)}</td><td>${a.prazo?agDia(a.prazo):'—'}</td>
         <td><span class="badge ${s[0]}">${s[1]}</span></td>
-        <td style="white-space:nowrap"><button class="btn btn-primary" style="font-size:12px;padding:4px 10px" onclick="agReceber(${a.id})">✅ Dar recebimento</button> <button class="edit-btn" onclick="agEditar(${a.id})" title="Editar pedido" aria-label="Editar pedido">✏️</button> <button class="delete-btn" onclick="agCancelar(${a.id})" title="Cancelar agendamento" aria-label="Cancelar agendamento">🗑️</button></td>
+        <td style="white-space:nowrap"><button class="btn btn-primary" style="font-size:12px;padding:4px 10px" onclick="agBaixaProducao(${a.id})">📦 Baixa na produção</button> <button class="edit-btn" onclick="agEditar(${a.id})" title="Editar pedido" aria-label="Editar pedido">✏️</button> <button class="delete-btn" onclick="agCancelar(${a.id})" title="Cancelar agendamento" aria-label="Cancelar agendamento">🗑️</button></td>
       </tr>`;}).join('')}</tbody></table></div>`}
   </div>
-  ${feitos.length?`<div class="card"><div class="card-header"><div class="card-title">Últimos recebidos</div></div><div class="table-wrap"><table>
-    <thead><tr><th>Cliente</th><th>Produto</th><th>Recebido em</th><th>Valor da venda</th></tr></thead>
+  ${feitos.length?`<div class="card"><div class="card-header"><div class="card-title">Últimas baixas</div></div><div class="table-wrap"><table>
+    <thead><tr><th>Cliente</th><th>Produto</th><th>Baixa em</th><th>Valor do pedido</th></tr></thead>
     <tbody>${feitos.map(a=>`<tr><td>${bstE(a.cliente||'—')}</td><td>${a.qtd}x ${bstE(a.produto)}</td><td style="white-space:nowrap">${a.recebidoEm?agDia(a.recebidoEm)+(a.recebidoHora?' '+agHora(a.recebidoHora):''):'—'}</td><td>${fmt(S.vendas.find(v=>v.id===a.vendaId)?.valor||a.valor)}</td></tr>`).join('')}</tbody>
   </table></div></div>`:''}`;
 }
@@ -6563,6 +6566,48 @@ confirmarBaixa=function(id){
   if(outras.length&&confirm(`Essa compra está em um grupo. Dar baixa também nas outras ${outras.length} (${fmt(v21Soma(outras))}) na mesma data?`)){
     outras.forEach(x=>{x.pago=true;x.data_pgto=data;});save();render();
   }
+};
+</script>
+<script>
+// ═══ v22 · AGENDA: BAIXA NA PRODUÇÃO → as peças entram no estoque para venda ═══
+function agBaixaProducao(id){
+  const a=agLista().find(x=>x.id===id);if(!a||a.status!=='agendado')return;
+  const q=a.qtdProd||a.qtd;
+  document.getElementById('modal-root').innerHTML=`<div class="modal-overlay" onclick="closeModal(event)">
+    <div class="modal" style="max-width:420px" role="dialog" aria-label="Baixa na produção">
+      <div class="modal-title">📦 Baixa na produção <button class="modal-close" onclick="closeModalD()" aria-label="Fechar">×</button></div>
+      <div class="info-box" style="margin-bottom:12px"><span><strong>${bstE(a.produto)}</strong><br>${a.estoquePendente?'As peças prontas entram no Estoque para venda.':'Este pedido é anterior a esta versão: as peças já estão no Estoque. A baixa só encerra o pedido.'}<br>Nenhuma venda é lançada aqui.</span></div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Peças produzidas</label><input class="form-control" id="bp-qtd" type="number" min="1" max="${q}" value="${q}" ${a.estoquePendente?'':'readonly'}></div>
+        <div class="form-group"><label class="form-label">Data da baixa</label><input class="form-control" id="bp-data" type="date" value="${agDataLocal(new Date())}"></div>
+      </div>
+      <div class="modal-footer"><button class="btn" onclick="closeModalD()">Cancelar</button><button class="btn btn-primary" onclick="agConfirmarBaixa(${a.id})">Confirmar baixa</button></div>
+    </div></div>`;
+}
+function agConfirmarBaixa(id){
+  const a=agLista().find(x=>x.id===id);if(!a||a.status!=='agendado')return;
+  const prod=S.producao.find(x=>x.id===a.producaoId), max=a.qtdProd||a.qtd;
+  const qtd=Math.min(max,Math.max(1,parseInt(document.getElementById('bp-qtd')?.value)||max));
+  let msg='Pedido encerrado. As peças já estavam no Estoque.';
+  if(a.estoquePendente){
+    const nome=prod?prod.produto:a.produto, pr=S.db_precificacao.find(x=>x.id===a.precId), preco=(pr&&pr.fin_varejo)||prod?.preco_venda||0;
+    const e=S.estoque.find(x=>nk(x.produto)===nk(nome));
+    if(e){e.qtd+=qtd;if(preco>0)e.preco=preco;}
+    else S.estoque.push({id:S.nextId++,produto:nome,qtd,material:prod?.material||'PLA',preco});
+    delete a.estoquePendente;
+    msg=`✅ ${qtd}x ${nome} entrou no Estoque.`;
+  }
+  a.status='baixado';a.qtdBaixada=qtd;a.recebidoEm=document.getElementById('bp-data')?.value||agDataLocal(new Date());a.recebidoHora=new Date().toISOString();
+  save();closeModalD();toast(msg);render();
+}
+// na venda pela Produção ("Dar baixa"), já traz cliente, quantidade e valor do pedido agendado
+const v22_prodBaixa=prodBaixa;
+prodBaixa=function(id){
+  const ag=(S.agendamentos||[]).find(a=>a.producaoId===id);
+  if(ag&&ag.status==='agendado'&&ag.estoquePendente){toast('Primeiro dê a Baixa na produção, na Agenda, para as peças entrarem no Estoque.','warn');return;}
+  v22_prodBaixa(id);
+  const c=document.getElementById('pb-cliente'), p=S.producao.find(x=>x.id===id);
+  if(ag&&c&&p&&!(p.baixado>0)){c.value=ag.cliente||'';document.getElementById('pb-qtd').value=ag.qtd;if(ag.valor>0)document.getElementById('pb-valor').value=(+ag.valor).toFixed(2);}
 };
 </script>
 <script src="https://accounts.google.com/gsi/client" async defer onload="gdriveInit()"></script>
