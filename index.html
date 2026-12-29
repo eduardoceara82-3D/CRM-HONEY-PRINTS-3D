@@ -255,7 +255,7 @@ tr:hover td{background:var(--bg)}
     <div class="sidebar-brand">
       <div class="brand-logo">
         <div class="brand-icon"><i class="ti ti-printer" aria-hidden="true"></i></div>
-        <div><div class="brand-name">Print3D CRM</div><div class="brand-tagline">Atualizado 22/12/26 · v22</div></div>
+        <div><div class="brand-name">Print3D CRM</div><div class="brand-tagline">Atualizado 29/12/26 · v23</div></div>
       </div>
     </div>
     <nav class="sidebar-nav" aria-label="Menu principal">
@@ -1691,6 +1691,7 @@ function renderProducao(){
       <div class="card-title">Lançamentos de produção</div>
       <div style="display:flex;gap:8px;align-items:center">
         <input class="form-control" id="search-producao" placeholder="🔍 Buscar produto..." style="width:200px;font-size:13px" oninput="render()">
+        <button class="btn" onclick="brindeForm()" title="Lançar o custo e o filamento de um brinde ou presente">🎁 Brinde / presente</button>
         <button class="btn btn-primary" onclick="openModal('producao')"><i class="ti ti-plus" style="font-size:13px" aria-hidden="true"></i>Novo</button>
       </div>
     </div>
@@ -1735,7 +1736,7 @@ function renderProducao(){
       </tbody>
     </table></div>
     ${S.producao.filter(p=>!p.perda).length===0?`<div class="empty"><i class="ti ti-printer" aria-hidden="true"></i><p>Nenhum lançamento ainda</p><span>Clique em "Novo" para registrar</span></div>`:''}
-  </div>`;
+  </div>${brindeCartao()}`;
 }
 
 // ─ VENDAS ─
@@ -2006,7 +2007,7 @@ function saveEditSaida(id){
 // MÓDULO PERDAS OPERACIONAIS
 // ══════════════════════════════════════════
 function renderPerdas(){
-  const perdas = (S.producao||[]).filter(p=>p.perda);
+  const perdas = (S.producao||[]).filter(p=>p.perda&&!p.brinde);
   const totalGramas = +(perdas.reduce((a,p)=>a+(p.gramasPerda||p.gramasTotal||0),0)).toFixed(2);
   const totalTempo  = +(perdas.reduce((a,p)=>a+(p.tempo||0),0)).toFixed(1);
 
@@ -5705,6 +5706,7 @@ function saveEditPerdaData(id){
 function filConsumo(id){
   let g=0;
   (S.producao||[]).forEach(p=>{
+    if(p.brinde){ (p.filamentos||[]).forEach(r=>{ if(r.filamento_id===id) g+=(r.gramas||0)*(p.qtdBrinde||1); }); return; }
     if(p.perda){ if(p.filamento_id===id) g+=(p.gramasPerda||p.gramasTotal||p.gramas||0); return; }
     if(Array.isArray(p.filamentos)&&p.filamentos.length){ p.filamentos.forEach(r=>{ if(r.filamento_id===id) g+=(r.gramas||0)*(p.qtd||1); }); }
     else if(p.filamento_id===id) g+=(p.gramasTotal||0);
@@ -6609,6 +6611,107 @@ prodBaixa=function(id){
   const c=document.getElementById('pb-cliente'), p=S.producao.find(x=>x.id===id);
   if(ag&&c&&p&&!(p.baixado>0)){c.value=ag.cliente||'';document.getElementById('pb-qtd').value=ag.qtd;if(ag.valor>0)document.getElementById('pb-valor').value=(+ag.valor).toFixed(2);}
 };
+</script>
+<script>
+// ═══ v23 · BRINDES E PRESENTES: custo e filamento, sem venda ═══
+// Fica em S.producao com perda+brinde: não entra em produzido, estoque, SKU nem no módulo Perdas.
+function brindeLista(){return (S.producao||[]).filter(p=>p.brinde);}
+function brindeEsc(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');}
+function brindeCartao(){
+  const l=brindeLista().slice().sort((a,b)=>String(b.data).localeCompare(String(a.data))), mes=todayISO().slice(0,7);
+  if(!l.length) return '';
+  const soma=x=>x.reduce((a,p)=>a+(+p.custo||0),0);
+  return `<div class="card"><div class="card-header"><div class="card-title">🎁 Brindes e presentes</div><div style="font-size:12px;color:var(--text2)">Neste mês: <strong style="color:var(--danger)">${fmt(soma(l.filter(p=>String(p.data).startsWith(mes))))}</strong> · Total: <strong>${fmt(soma(l))}</strong></div></div>
+    <div class="table-wrap"><table><thead><tr><th>Produto</th><th>Qtd</th><th>Tipo</th><th>Para quem</th><th>Origem</th><th>Filamento</th><th>Gramas</th><th>Custo</th><th>Data</th><th></th></tr></thead><tbody>${l.map(p=>`<tr>
+      <td style="font-weight:500">${brindeEsc(p.produto)}</td><td>${p.qtdBrinde}</td><td>${brindeEsc(p.tipoBrinde)}</td><td>${brindeEsc(p.para||'—')}</td><td>${p.doEstoque?'Estoque':'Produzido'}</td>
+      <td style="font-size:12px;color:var(--text3)">${(p.filamentos||[]).map(r=>{const f=S.filamentos.find(x=>x.id===r.filamento_id);return f?brindeEsc(f.tipo+' '+f.cor):''}).join('<br>')||'—'}</td>
+      <td>${p.gramasTotal||0}g</td><td style="color:var(--danger);font-weight:600">${fmt(+p.custo||0)}</td><td>${dtFmt(p.data)}</td>
+      <td style="white-space:nowrap"><button class="edit-btn" onclick="brindeForm(${p.id})" title="Editar">✏️</button><button class="delete-btn" onclick="brindeExcluir(${p.id})" title="Remover">🗑️</button></td></tr>`).join('')}</tbody></table></div></div>`;
+}
+function brindeForm(id){
+  const p=id?brindeLista().find(x=>x.id===id):null;
+  const nomes=[...new Set([...(S.db_precificacao||[]).map(x=>x.produto),...(S.estoque||[]).map(x=>x.produto)].filter(Boolean))].sort();
+  document.getElementById('modal-root').innerHTML=`<div class="modal-overlay" onclick="closeModal(event)">
+    <div class="modal" role="dialog" aria-label="Brinde ou presente" style="max-height:92vh;overflow-y:auto">
+      <div class="modal-title">🎁 ${p?'Editar':'Novo'} brinde / presente <button class="modal-close" onclick="closeModalD()" aria-label="Fechar">×</button></div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Tipo</label><select class="form-control" id="br-tipo">${['Brinde','Presente'].map(t=>`<option ${p&&p.tipoBrinde===t?'selected':''}>${t}</option>`).join('')}</select></div>
+        <div class="form-group"><label class="form-label">De onde saiu</label><select class="form-control" id="br-origem" onchange="brindeTela()"><option value="0">Imprimi agora (desconta filamento)</option><option value="1" ${p&&p.doEstoque?'selected':''}>Já estava no Estoque</option></select></div>
+      </div>
+      <div class="form-group"><label class="form-label">Produto *</label><input class="form-control" id="br-prod" list="br-nomes" autocomplete="off" value="${brindeEsc(p?p.produto:'')}" oninput="brindeCusto()"><datalist id="br-nomes">${nomes.map(n=>`<option value="${brindeEsc(n)}">`).join('')}</datalist></div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Quantidade</label><input class="form-control" id="br-qtd" type="number" min="1" value="${p?p.qtdBrinde:1}" oninput="brindeCusto()"></div>
+        <div class="form-group"><label class="form-label">Para quem</label><input class="form-control" id="br-para" list="cli-lista" autocomplete="off" value="${brindeEsc(p?p.para:'')}"></div>
+      </div>
+      <div id="br-impressao">
+        <div class="form-group"><label class="form-label">Filamentos (gramas por unidade)</label><div id="br-fils"></div><button type="button" class="btn" style="font-size:12px;padding:4px 10px" onclick="brindeFil()">+ Adicionar filamento</button></div>
+        <div class="form-group"><label class="form-label">Tempo de impressão total (h)</label><input class="form-control" id="br-tempo" type="number" min="0" step="0.1" value="${p?p.tempo:''}"></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Custo total (R$)</label><input class="form-control" id="br-custo" type="number" min="0" step="0.01" value="${p?p.custo:''}" data-manual="${p?1:''}" oninput="this.dataset.manual=1"><div class="form-hint" id="br-dica"></div></div>
+        <div class="form-group"><label class="form-label">Data</label><input class="form-control" id="br-data" type="date" value="${p?p.data:todayISO()}"></div>
+      </div>
+      <div class="modal-footer"><button class="btn" onclick="closeModalD()">Cancelar</button><button class="btn btn-primary" onclick="brindeSalvar(${p?p.id:0})">Salvar</button></div>
+    </div></div>`;
+  if(p&&(p.filamentos||[]).length) p.filamentos.forEach(r=>brindeFil(r)); else brindeFil();
+  brindeTela();
+}
+function brindeFil(r){
+  const d=document.createElement('div');d.className='br-fil';d.style.cssText='display:flex;gap:6px;margin-bottom:6px';
+  d.innerHTML=`<select class="form-control br-sel" style="flex:1;min-width:0"><option value="">Selecione o filamento…</option>${S.filamentos.slice().sort((a,b)=>(a.tipo+a.cor).localeCompare(b.tipo+b.cor,'pt-BR')).map(f=>`<option value="${f.id}" ${r&&r.filamento_id===f.id?'selected':''}>${brindeEsc(f.tipo+' '+f.cor+' · '+f.marca)} (${Math.round(f.peso_restante)}g)</option>`).join('')}</select>
+    <input class="form-control br-g" type="number" min="0" step="0.01" placeholder="g" style="width:90px" value="${r?r.gramas:''}"><button type="button" class="btn" style="padding:4px 9px" title="Remover">×</button>`;
+  d.querySelector('button').onclick=()=>{d.remove();brindeCusto();};
+  d.querySelector('.br-sel').onchange=brindeCusto; d.querySelector('.br-g').oninput=brindeCusto;
+  document.getElementById('br-fils').appendChild(d);
+}
+function brindeRows(){return [...document.querySelectorAll('.br-fil')].map(d=>({filamento_id:parseInt(d.querySelector('.br-sel').value),gramas:parseFloat(d.querySelector('.br-g').value)||0})).filter(r=>r.filamento_id&&r.gramas>0);}
+function brindeTela(){document.getElementById('br-impressao').style.display=document.getElementById('br-origem').value==='1'?'none':'block';brindeCusto();}
+function brindeCusto(){
+  const c=document.getElementById('br-custo'), dica=document.getElementById('br-dica'); if(!c)return;
+  const q=Math.max(1,parseInt(document.getElementById('br-qtd').value)||1), nome=document.getElementById('br-prod').value;
+  const est=document.getElementById('br-origem').value==='1';
+  const pr=(S.db_precificacao||[]).slice().reverse().find(x=>nk(x.produto)===nk(nome));
+  const fil=est?0:brindeRows().reduce((a,r)=>{const f=S.filamentos.find(x=>x.id===r.filamento_id);return a+(f&&f.peso_total?r.gramas*f.preco/f.peso_total:0);},0)*q;
+  let v=0, t='Informe o custo.';
+  if(pr&&pr.custo_producao>0){v=pr.custo_producao*q;t=`Da Precificação: ${fmt(pr.custo_producao)} por unidade.`;}
+  else if(fil>0){v=fil;t='Só o filamento (produto sem precificação).';}
+  if(est&&nome){const e=S.estoque.find(x=>nk(x.produto)===nk(nome));t+=` Em estoque: ${e?e.qtd:0}.`;}
+  dica.textContent=t;
+  if(!c.dataset.manual) c.value=v?v.toFixed(2):'';
+}
+// devolve filamento e estoque de um lançamento
+function brindeDesfazer(p){
+  (p.filamentos||[]).forEach(r=>reverterFilamento(r.filamento_id,+(r.gramas*p.qtdBrinde).toFixed(2)));
+  if(p.doEstoque){const e=S.estoque.find(x=>nk(x.produto)===nk(p.produto));
+    if(e)e.qtd+=p.qtdBrinde; else S.estoque.push({id:S.nextId++,produto:p.produto,qtd:p.qtdBrinde,material:p.material||'PLA',preco:0});}
+}
+function brindeSalvar(id){
+  const g=i=>document.getElementById(i).value;
+  const antigo=id?brindeLista().find(x=>x.id===id):null;
+  const nome=g('br-prod').trim(), qtd=Math.max(1,parseInt(g('br-qtd'))||1), doEstoque=g('br-origem')==='1';
+  const rows=doEstoque?[]:brindeRows();
+  if(!nome){toast('Informe o produto.','err');return;}
+  if(!doEstoque&&!rows.length){toast('Informe o filamento e as gramas.','err');return;}
+  if(doEstoque){
+    const e=S.estoque.find(x=>nk(x.produto)===nk(nome));
+    const disp=(e?e.qtd:0)+(antigo&&antigo.doEstoque&&nk(antigo.produto)===nk(nome)?antigo.qtdBrinde:0);
+    if(disp<qtd){toast(`Estoque insuficiente (${disp}) para ${qtd}.`,'err');return;}
+  }
+  if(antigo) brindeDesfazer(antigo);
+  rows.forEach(r=>{const f=S.filamentos.find(x=>x.id===r.filamento_id);if(f)f.peso_restante=Math.max(0,+(f.peso_restante-r.gramas*qtd).toFixed(2));});
+  if(doEstoque){const e=S.estoque.find(x=>nk(x.produto)===nk(nome));e.qtd-=qtd;}
+  const gUn=+rows.reduce((a,r)=>a+r.gramas,0).toFixed(2), f0=rows[0]&&S.filamentos.find(x=>x.id===rows[0].filamento_id);
+  const reg={id:antigo?antigo.id:S.nextId++,produto:nome,qtd:0,qtdBrinde:qtd,material:rows.length>1?'MULTI':(f0?f0.tipo:''),
+    cor:rows.map(r=>{const f=S.filamentos.find(x=>x.id===r.filamento_id);return f?f.cor:''}).join(' + '),
+    tempo:doEstoque?0:(parseFloat(g('br-tempo'))||0),gramas:gUn,gramasTotal:+(gUn*qtd).toFixed(2),filamentos:rows,filamento_id:rows[0]?rows[0].filamento_id:null,
+    preco_venda:0,perda:true,brinde:true,doEstoque,tipoBrinde:g('br-tipo'),para:g('br-para').trim(),custo:parseFloat(g('br-custo'))||0,data:g('br-data')||todayISO()};
+  if(antigo) S.producao[S.producao.indexOf(antigo)]=reg; else S.producao.push(reg);
+  save();closeModalD();toast(`🎁 ${reg.tipoBrinde} lançado: ${qtd}x, custo ${fmt(reg.custo)}.`);goTo('producao');
+}
+function brindeExcluir(id){
+  const p=brindeLista().find(x=>x.id===id);if(!p||!confirm('Remover este lançamento? O filamento e o estoque voltam ao que eram.'))return;
+  brindeDesfazer(p);S.producao=S.producao.filter(x=>x!==p);save();toast('Lançamento removido.','warn');render();
+}
 </script>
 <script src="https://accounts.google.com/gsi/client" async defer onload="gdriveInit()"></script>
 </body>

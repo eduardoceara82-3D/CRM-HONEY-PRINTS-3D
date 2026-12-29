@@ -348,7 +348,8 @@ function dreMes(ym){
   const mc=receita-custoPecas, fixos=custoFixoMes(ym);
   const avulsasLista=M.saidas.filter(s=>s.ym===ym&&!CATS_SAIDA_NA_PECA.includes(s.cat)&&!M.vinculos.has(s.chave));
   const avulsas=soma(avulsasLista,s=>s.valor);
-  return {ym,receita,n:vs.length,custoPecas,receitaEst,mc,mcPct:receita>0?mc/receita:null,fixos,folha,semHora,avulsas,avulsasLista,resultado:mc-fixos-avulsas};
+  const brindesLista=D.producao.filter(p=>p.brinde&&String(p.data||'').startsWith(ym)), brindes=soma(brindesLista,p=>+p.custo||0);
+  return {ym,receita,n:vs.length,custoPecas,receitaEst,mc,mcPct:receita>0?mc/receita:null,fixos,folha,semHora,avulsas,avulsasLista,brindes,brindesLista,resultado:mc-fixos-avulsas-brindes};
 }
 
 function calcular(){
@@ -946,7 +947,7 @@ function secDiagnostico(){
       ${cabecalho('ti-calendar-stats',`${nm[0].toUpperCase()+nm.slice(1)} em números`,M.emAndamento?`Mês em andamento: dia ${HOJE.getDate()} de ${diasNoMes(mesRef)}.`:'Mês fechado.')}
       <div class="tiles">
         ${tile('Faturamento',brl0(dre.receita),`${M.emAndamento?'projeção '+brl0(M.projMes)+' · ':''}equilíbrio ${M.pe?brl0(M.pe):'sem custos fixos'}`)}
-        ${tile('Resultado econômico',brl0(dre.resultado),`margem ${brl0(dre.mc)} − fixos ${brl0(dre.fixos)}${dre.avulsas?' − avulsas '+brl0(dre.avulsas):''}`,sinal(dre.resultado))}
+        ${tile('Resultado econômico',brl0(dre.resultado),`margem ${brl0(dre.mc)} − fixos ${brl0(dre.fixos)}${dre.avulsas?' − avulsas '+brl0(dre.avulsas):''}${dre.brindes?' − brindes '+brl0(dre.brindes):''}`,sinal(dre.resultado))}
         ${C.temSaldo?tile('Caixa em 30 dias',brl0(C.em30),`hoje ${brl0(C.saldoHoje)} · mínimo em 90 dias ${brl0(C.min.y)}`,sinal(C.em30)):tile('Caixa em 30 dias','Sem saldo',`variação prevista ${brl0(C.em30)}. <button class="link" data-acao="fixos" data-alvo="saldo" style="margin:0">Informar saldo</button>`)}
         ${tile('Margem econômica',pct(M.margemEcon),`meta ${+F.metaMargem||30}% · ${M.janela.rot}`,M.margemEcon==null?'':M.margemEcon>=(+F.metaMargem||30)/100?'pos':M.margemEcon<0?'neg':'')}
         ${tile('Ticket médio',brl0(M.ticket),dre.n?`${dre.n} venda${dre.n===1?'':'s'} no mês`:`nenhuma venda no mês · média de ${M.janela.rot}`)}
@@ -1005,7 +1006,8 @@ function secEquilibrio(){
     [`(−) Custo das peças vendidas${dre.semHora?' <span class="badge b-neutro">sem a hora do operador</span>':''}`,brl(-dre.custoPecas),dre.receitaEst?`${brl0(dre.receitaEst)} em vendas sem precificação, custo estimado pela média`:''],
     ['= Margem de contribuição',brl(dre.mc),pct(dre.mcPct)+' do faturamento'],
     ['(−) Custos fixos',brl(-dre.fixos),dre.fixos?F.custos.filter(c=>c.ativo!==false&&(!c.inicio||c.inicio<=mesRef)&&(!c.fim||c.fim>=mesRef)).length+' itens cadastrados':'nenhum cadastrado'],
-    ['(−) Despesas avulsas (Saídas)',brl(-dre.avulsas),dre.avulsasLista.length?dre.avulsasLista.slice(0,3).map(s=>esc(s.desc)).join(', ')+(dre.avulsasLista.length>3?'…':''):'marketing, taxas e outros que não são custo fixo'],
+    ['(−) Brindes e presentes',brl(-dre.brindes),dre.brindesLista.length?dre.brindesLista.slice(0,3).map(p=>esc(p.produto)).join(', '):'lançados no CRM em Produção'],
+      ['(−) Despesas avulsas (Saídas)',brl(-dre.avulsas),dre.avulsasLista.length?dre.avulsasLista.slice(0,3).map(s=>esc(s.desc)).join(', ')+(dre.avulsasLista.length>3?'…':''):'marketing, taxas e outros que não são custo fixo'],
   ];
   return `<section class="card" id="mod-equilibrio">
     ${cabecalho('ti-scale','Ponto de equilíbrio',desc)}
