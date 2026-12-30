@@ -255,7 +255,7 @@ tr:hover td{background:var(--bg)}
     <div class="sidebar-brand">
       <div class="brand-logo">
         <div class="brand-icon"><i class="ti ti-printer" aria-hidden="true"></i></div>
-        <div><div class="brand-name">Print3D CRM</div><div class="brand-tagline">Atualizado 30/12/26 · v25</div></div>
+        <div><div class="brand-name">Print3D CRM</div><div class="brand-tagline">Atualizado 30/12/26 · v26</div></div>
       </div>
     </div>
     <nav class="sidebar-nav" aria-label="Menu principal">
@@ -1685,6 +1685,7 @@ function renderProducao(){
     <div class="stat-card"><div class="stat-label">Horas de impressão</div><div class="stat-value">${horas} <span style="font-size:13px;color:var(--text3)">h</span></div></div>
     <div class="stat-card"><div class="stat-label">Filamento consumido</div><div class="stat-value">${gramas.toFixed(0)} <span style="font-size:13px;color:var(--text3)">g</span></div><div class="stat-change neutral">${(gramas/1000).toFixed(2)}kg</div></div>
   </div>
+  ${precAviso()}
   <div class="info-box"><i class="ti ti-info-circle" aria-hidden="true"></i><span>Cada lançamento adiciona as peças ao estoque e desconta automaticamente as gramas do filamento selecionado.</span></div>
   <div class="card">
     <div class="card-header">
@@ -3776,6 +3777,7 @@ function saveEditProducao(id){
   if(exOld&&!mesmoNome) exOld.qtd=Math.max(0,exOld.qtd-p.qtd);   // mesmo nome: só ajusta a diferença (abaixo)
   // 2) aplica novos valores
   const gUn=+rows.reduce((a,r)=>a+r.gramas,0).toFixed(2);
+  if(Math.abs((+p.preco_venda||0)-(parseFloat(v('ep-preco'))||0))>0.009) p.precoManual=true; // preço digitado aqui é intencional
   Object.assign(p,{produto:nome,qtd,tempo:parseFloat(v('ep-tempo'))||0,material:v('ep-mat'),cor:(v('ep-cor')||'').trim(),
     filamentos:rows,filamento_id:rows[0].filamento_id,gramas:gUn,gramasTotal:+(gUn*qtd).toFixed(2),
     preco_venda:parseFloat(v('ep-preco'))||0,data:v('ep-data')||p.data});
@@ -3850,7 +3852,7 @@ function saveEditProducaoOld(id){
   const novoGramasTotal=+(novaQtd*novoGr).toFixed(2);
   p.produto=novoNome; p.qtd=novaQtd; p.tempo=novoTempo;
   p.material=novoMat; p.cor=novaCor; p.gramas=novoGr;
-  p.gramasTotal=novoGramasTotal; p.preco_venda=novoPreco;
+  p.gramasTotal=novoGramasTotal; if(Math.abs((+p.preco_venda||0)-novoPreco)>0.009) p.precoManual=true; p.preco_venda=novoPreco;
   p.filamento_id=novoFilId; p.data=novaData;
 
   // Atualiza estoque com novo nome e quantidade
@@ -4288,6 +4290,56 @@ function calcPreco(inp) {
   };
 }
 
+// ═══ v26 · cada produção segue o preço da SUA precificação (nomes iguais têm preços diferentes) ═══
+function precOrigem(pr,nomeAntigo){
+  const db=S.db_precificacao||[], mesmo=x=>nk(x.produto)===nk(pr.produto)||(nomeAntigo&&nk(nomeAntigo)===nk(pr.produto));
+  if(pr.origemPrecificacaoId){ const x=db.find(x=>x.id===pr.origemPrecificacaoId); if(x) return x; }
+  const nome=db.filter(mesmo);
+  if(nome.length<2) return nome[0]||null;
+  // sem vínculo: só reconhece se as cores/gramas e o tempo forem os mesmos
+  const chave=l=>(l||[]).map(r=>r.filamento_id+':'+(+r.gramas).toFixed(2)).sort().join('|');
+  const ig=nome.filter(x=>chave(pr.filamentos)&&chave(lpFilPorPeca(x,pr.modo))===chave(pr.filamentos)&&(pr.modo==='placa'||Math.abs((+x.tempo_hrs||0)-(+pr.tempo||0))<0.02));
+  return ig.length?ig[ig.length-1]:null;
+}
+function precPrecoUn(x,pr){ return pr.modo==='placa'&&x.placa?+(x.placa.fin_varejo/x.placa.n).toFixed(2):+x.fin_varejo; }
+function precSincronizar(x,nomeAntigo){
+  let n=0;
+  (S.producao||[]).forEach(pr=>{ if(pr.perda) return; const o=precOrigem(pr,nomeAntigo); if(o&&o.id===x.id){ pr.preco_venda=precPrecoUn(x,pr); delete pr.precoManual; n++; } });
+  return n;
+}
+function precDivergentes(){
+  return (S.producao||[]).filter(p=>!p.perda&&!p.precoManual).map(p=>{ const x=precOrigem(p); if(!x) return null; const certo=precPrecoUn(x,p); return Math.abs((+p.preco_venda||0)-certo)>0.009?{p,x,certo}:null; }).filter(Boolean).sort((a,b)=>String(b.p.data||'').localeCompare(String(a.p.data||''))||b.p.id-a.p.id);
+}
+function precAviso(){
+  const n=precDivergentes().length; if(!n) return '';
+  return `<div class="info-box" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><span>⚠️ <strong>${n}</strong> lançamento(s) com preço de venda diferente da precificação de origem.</span><button class="btn btn-primary" onclick="precConferir()">Conferir e corrigir</button></div>`;
+}
+function precConferir(){
+  const l=precDivergentes();
+  document.getElementById('modal-root').innerHTML=`<div class="modal-overlay" onclick="closeModal(event)"><div class="modal" style="max-width:720px">
+    <div class="modal-title">💲 Conferir preços de venda <button class="modal-close" onclick="closeModalD()">×</button></div>
+    <div class="form-hint" style="margin-bottom:10px">Marque o que deve voltar ao preço da precificação (os mais recentes estão no topo). Vendas já lançadas não são alteradas.</div>
+    <label style="display:flex;gap:10px;font-size:13px;font-weight:600;padding-bottom:6px;cursor:pointer"><input type="checkbox" style="width:16px;height:16px" onchange="document.querySelectorAll('.pv-chk').forEach(c=>c.checked=this.checked)">Marcar todos</label>
+    <div style="max-height:55vh;overflow:auto">${l.map(({p,x,certo})=>{
+      const vd=(S.vendas||[]).filter(v=>v.producaoId===p.id&&v.qtd&&Math.abs(v.valor/v.qtd-certo)>0.009);
+      return `<label style="display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--border);font-size:13px;cursor:pointer">
+        <input type="checkbox" class="pv-chk" value="${p.id}" style="width:16px;height:16px;margin-top:2px">
+        <span style="flex:1"><strong>${p.produto}</strong> · ${dtFmt(p.data)}<br><span style="color:var(--text3);font-size:12px">${p.cor||''}${x.obs?' · 💬 '+String(x.obs).replace(/</g,'&lt;'):''}</span>
+        ${vd.length?`<br><span style="color:var(--warning);font-size:12px">Há venda desta produção com ${vd.map(v=>fmt(v.valor)).join(', ')} — confira em Vendas.</span>`:''}</span>
+        <span style="white-space:nowrap">${fmt(+p.preco_venda||0)} → <strong style="color:var(--success)">${fmt(certo)}</strong></span></label>`;}).join('')}</div>
+    <div class="modal-footer"><button class="btn" onclick="closeModalD()">Cancelar</button><button class="btn" onclick="precManter()" title="Os desmarcados ficam com o preço atual e saem do aviso">Manter os desmarcados como estão</button><button class="btn btn-primary" onclick="precCorrigir()">Corrigir marcados</button></div>
+  </div></div>`;
+}
+function precManter(){
+  const ids=new Set([...document.querySelectorAll('.pv-chk:not(:checked)')].map(e=>+e.value));
+  precDivergentes().forEach(({p})=>{ if(ids.has(p.id)) p.precoManual=true; });
+  save(); closeModalD(); toast(`${ids.size} preço(s) mantido(s).`); render();
+}
+function precCorrigir(){
+  const ids=new Set([...document.querySelectorAll('.pv-chk:checked')].map(e=>+e.value));
+  let n=0; precDivergentes().forEach(({p,certo})=>{ if(ids.has(p.id)){ p.preco_venda=certo; n++; } });
+  save(); closeModalD(); toast(`${n} preço(s) corrigido(s).`); render();
+}
 // ─ RENDER PRECIFICAÇÃO ─
 function renderPrecificacao(){
   const db=S.db_precificacao;
@@ -4467,9 +4519,7 @@ function aplicarPrecoNoEstoque(idx){
   const ex=S.estoque.find(e=>nk(e.produto)===nomeAlvo);
   if(ex) ex.preco=p.fin_varejo;
   let qtdProdAtualizada=0;
-  S.producao.forEach(pr=>{
-    if(nk(pr.produto)===nomeAlvo){ pr.preco_venda=p.fin_varejo; qtdProdAtualizada++; }
-  });
+  qtdProdAtualizada=precSincronizar(p);
   if(ex||qtdProdAtualizada>0){
     save();
     toast(`Preço do ${p.produto} atualizado para ${fmt(p.fin_varejo)}${ex?' no Estoque':''}${qtdProdAtualizada>0?` e em ${qtdProdAtualizada} lançamento(s) de Produção`:''}!`);
@@ -4532,8 +4582,7 @@ function salvarEdicaoPrec(){
   res.imagem=PCSKU.img||old.imagem||''; res.sku_prov=skuResolver(res.produto).sku; res.obs=(document.getElementById('pc-obs')?.value||'').trim();
   S.db_precificacao[idx]=res;
   // sincroniza preço de venda unitário na Produção e no Estoque do produto
-  let n=0;
-  S.producao.forEach(pr=>{ if(pr.origemPrecificacaoId===res.id||nk(pr.produto)===nk(res.produto)||nk(pr.produto)===nk(old.produto)){ if(!(pr.modo==='placa'&&res.placa)) pr.preco_venda=res.fin_varejo; else pr.preco_venda=+(res.placa.fin_varejo/res.placa.n).toFixed(2); n++; } });
+  const n=precSincronizar(res,old.produto);
   const est=S.estoque.find(e=>nk(e.produto)===nk(res.produto)); if(est) est.preco=res.fin_varejo;
   save(); closeModalD();
   toast(`Precificação atualizada!${n?` Preço sincronizado em ${n} lançamento(s)${est?' e no Estoque':''}.`:''}`);
@@ -4646,12 +4695,7 @@ function saveEditPrec(idx){
   // — em vez de ficarem "congelados" no valor do momento em que foram lançados.
   const nomeAlvo = nk(novoNome);
   let qtdProdAtualizada = 0;
-  S.producao.forEach(pr=>{
-    if(nk(pr.produto)===nomeAlvo){
-      pr.preco_venda = p.fin_varejo;
-      qtdProdAtualizada++;
-    }
-  });
+  qtdProdAtualizada=precSincronizar(p);
   const estVinculado = S.estoque.find(e=>nk(e.produto)===nomeAlvo);
   if(estVinculado) estVinculado.preco = p.fin_varejo;
 
