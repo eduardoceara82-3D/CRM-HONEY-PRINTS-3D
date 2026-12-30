@@ -255,7 +255,7 @@ tr:hover td{background:var(--bg)}
     <div class="sidebar-brand">
       <div class="brand-logo">
         <div class="brand-icon"><i class="ti ti-printer" aria-hidden="true"></i></div>
-        <div><div class="brand-name">Print3D CRM</div><div class="brand-tagline">Atualizado 29/12/26 · v23</div></div>
+        <div><div class="brand-name">Print3D CRM</div><div class="brand-tagline">Atualizado 30/12/26 · v24</div></div>
       </div>
     </div>
     <nav class="sidebar-nav" aria-label="Menu principal">
@@ -2070,7 +2070,7 @@ function renderPerdas(){
           return `<tr>
             <td style="font-weight:500">${p.produto.replace('[PERDA] ','')}</td>
             <td style="text-align:center"><strong>${p.qtd_tentada||1}</strong> un</td>
-            <td style="font-size:12px;color:var(--text2)">${fil?fil.tipo+' '+fil.cor+' ('+fil.marca+')':'—'}</td>
+            <td style="font-size:12px;color:var(--text2)">${perdaRows(p).map(r=>{const f=S.filamentos.find(x=>x.id===r.filamento_id);return f?`${f.tipo} ${f.cor} (${f.marca})${perdaRows(p).length>1?` · <strong>${r.gramas}g</strong>`:''}`:'—'}).join('<br>')}</td>
             <td style="color:var(--danger);font-weight:700">${(p.gramasPerda||p.gramasTotal||0)}g</td>
             <td style="color:var(--warning)">${p.tempo||0}h</td>
             <td><span style="font-size:11px;background:#E24B4A18;color:#E24B4A;border:1px solid #E24B4A44;border-radius:20px;padding:2px 8px">${p.motivo_perda||'—'}</span></td>
@@ -2792,19 +2792,17 @@ function openModal(type){
             <input class="form-control" id="pd-qtd" type="number" min="1" value="1">
             <div class="form-hint">Quantas peças tentou imprimir</div>
           </div>
-          <div class="form-group">
-            <label class="form-label">Filamento usado <span style="color:var(--danger)">*</span></label>
-            <select class="form-control" id="pd-fil">
-              <option value="">Selecione a bobina...</option>${filOpts}
-            </select>
-          </div>
+          
         </div>
+        <div class="form-group">
+          <label class="form-label">Cores / filamentos perdidos <span style="color:var(--danger)">*</span></label>
+          <div id="pd-fils"></div>
+          <button type="button" class="btn" style="font-size:12px;padding:4px 10px" onclick="perdaFil('pd')">+ Adicionar cor</button>
+          <span style="font-size:12px;color:var(--text3);margin-left:8px">Total: <strong id="pd-total" style="color:var(--danger)">0g</strong></span>
+        </div>
+        <div class="form-group"><label class="form-label">Motivo</label><select class="form-control" id="pd-motivo">${['Falha de aderência','Entupimento','Fim de filamento','Queda de energia','Qualidade ruim','Outro'].map(m=>`<option>${m}</option>`).join('')}</select></div>
         <div class="form-row">
-          <div class="form-group">
-            <label class="form-label">Gramas desperdiçadas <span style="color:var(--danger)">*</span></label>
-            <input class="form-control" id="pd-gramas" type="number" min="0.01" step="0.01" placeholder="Ex: 210">
-            <div class="form-hint">Total gasto na impressão com falha</div>
-          </div>
+          
           <div class="form-group">
             <label class="form-label">Tempo perdido (h)</label>
             <input class="form-control" id="pd-tempo" type="number" min="0" step="0.1" placeholder="Ex: 2.5">
@@ -2821,6 +2819,7 @@ function openModal(type){
           </button>
         </div>
       </div></div>`;
+    perdaFil('pd');
     document.getElementById('pd-prod').addEventListener('change',function(){
       document.getElementById('pd-outro-group').style.display=this.value==='__outro__'?'block':'none';
     });
@@ -5707,6 +5706,7 @@ function filConsumo(id){
   let g=0;
   (S.producao||[]).forEach(p=>{
     if(p.brinde){ (p.filamentos||[]).forEach(r=>{ if(r.filamento_id===id) g+=(r.gramas||0)*(p.qtdBrinde||1); }); return; }
+    if(p.perda&&(p.filamentos||[]).length>1){ p.filamentos.forEach(r=>{ if(r.filamento_id===id) g+=(r.gramas||0); }); return; }
     if(p.perda){ if(p.filamento_id===id) g+=(p.gramasPerda||p.gramasTotal||p.gramas||0); return; }
     if(Array.isArray(p.filamentos)&&p.filamentos.length){ p.filamentos.forEach(r=>{ if(r.filamento_id===id) g+=(r.gramas||0)*(p.qtd||1); }); }
     else if(p.filamento_id===id) g+=(p.gramasTotal||0);
@@ -6711,6 +6711,86 @@ function brindeSalvar(id){
 function brindeExcluir(id){
   const p=brindeLista().find(x=>x.id===id);if(!p||!confirm('Remover este lançamento? O filamento e o estoque voltam ao que eram.'))return;
   brindeDesfazer(p);S.producao=S.producao.filter(x=>x!==p);save();toast('Lançamento removido.','warn');render();
+}
+</script>
+<script>
+// ═══ v24 · PERDAS com várias cores, cada uma com suas gramas ═══
+// Na perda, "gramas" de cada cor é o total perdido (não é por peça).
+function perdaRows(p){
+  if((p.filamentos||[]).length>1) return p.filamentos;
+  return p.filamento_id?[{filamento_id:p.filamento_id,gramas:p.gramasPerda||p.gramasTotal||p.gramas||0}]:[];
+}
+function perdaFil(pre,r){
+  const d=document.createElement('div');d.className=pre+'-fil';d.style.cssText='display:flex;gap:6px;margin-bottom:6px';
+  d.innerHTML=`<select class="form-control pf-sel" style="flex:1;min-width:0"><option value="">Selecione a bobina…</option>${S.filamentos.map(f=>`<option value="${f.id}" ${r&&r.filamento_id===f.id?'selected':''}>${bstE(f.tipo+' '+f.cor+' — '+f.marca)} (${f.peso_restante}g)</option>`).join('')}</select>
+    <input class="form-control pf-g" type="number" min="0" step="0.01" placeholder="gramas" style="width:100px" value="${r?r.gramas:''}"><button type="button" class="btn" style="padding:4px 9px" title="Remover cor">×</button>`;
+  d.querySelector('button').onclick=()=>{d.remove();perdaTotal(pre);};
+  d.querySelector('.pf-g').oninput=()=>perdaTotal(pre);
+  document.getElementById(pre+'-fils').appendChild(d);
+  perdaTotal(pre);
+}
+function perdaLer(pre){
+  return [...document.querySelectorAll('.'+pre+'-fil')].map(d=>({filamento_id:parseInt(d.querySelector('.pf-sel').value)||0,gramas:parseFloat(d.querySelector('.pf-g').value)||0})).filter(r=>r.filamento_id||r.gramas);
+}
+function perdaTotal(pre){
+  const t=document.getElementById(pre+'-total');
+  if(t) t.textContent=+perdaLer(pre).reduce((a,r)=>a+r.gramas,0).toFixed(2)+'g';
+}
+function perdaValida(rows){
+  if(!rows.length||rows.some(r=>!r.filamento_id||!(r.gramas>0))){toast('Em cada cor, selecione a bobina e informe as gramas.','err');return false;}
+  return true;
+}
+function perdaDescontar(rows){rows.forEach(r=>{const f=S.filamentos.find(x=>x.id===r.filamento_id);if(f)f.peso_restante=Math.max(0,+(f.peso_restante-r.gramas).toFixed(2));});}
+function perdaCampos(rows){
+  const total=+rows.reduce((a,r)=>a+r.gramas,0).toFixed(2), fils=rows.map(r=>S.filamentos.find(x=>x.id===r.filamento_id)).filter(Boolean);
+  return {filamentos:rows,filamento_id:rows[0].filamento_id,gramas:total,gramasTotal:total,gramasPerda:total,
+    material:rows.length>1?'MULTI':(fils[0]?fils[0].tipo:''),cor:fils.map(f=>f.cor).join(' + ')};
+}
+function savePerda(){
+  const g=i=>document.getElementById(i)?.value;
+  let prod=g('pd-prod'); if(prod==='__outro__') prod=(g('pd-outro')||'').trim();
+  if(!prod){toast('Selecione ou informe o produto!','err');return;}
+  const rows=perdaLer('pd'); if(!perdaValida(rows))return;
+  const soma={}; rows.forEach(r=>soma[r.filamento_id]=(soma[r.filamento_id]||0)+r.gramas);
+  const curtos=Object.entries(soma).map(([id,q])=>{const f=S.filamentos.find(x=>x.id===+id);return f&&q>f.peso_restante?`${f.tipo} ${f.cor} tem apenas ${f.peso_restante}g`:null;}).filter(Boolean);
+  if(curtos.length&&!confirm(`Atenção: ${curtos.join('; ')}. Continuar mesmo assim?`))return;
+  perdaDescontar(rows);
+  const campos=perdaCampos(rows), motivo=g('pd-motivo')||'Outro';
+  S.producao.push({id:S.nextId++,produto:prod,qtd_tentada:parseInt(g('pd-qtd'))||1,qtd:0,tempo:parseFloat(g('pd-tempo'))||0,
+    preco_venda:0,perda:true,motivo_perda:motivo,data:g('pd-data')||todayISO(),...campos});
+  save();closeModalD();
+  toast(`⚠️ Perda registrada: ${campos.gramasTotal}g em ${rows.length} cor(es) — ${motivo}`,'warn');
+  goTo('perdas');
+}
+function editPerdaData(id){
+  const p=S.producao.find(x=>x.id===id&&x.perda);if(!p)return;
+  document.getElementById('modal-root').innerHTML=`<div class="modal-overlay" onclick="closeModal(event)"><div class="modal" style="max-width:480px;max-height:92vh;overflow-y:auto" role="dialog" aria-label="Editar perda">
+    <div class="modal-title">✏️ Editar perda <button class="modal-close" onclick="closeModalD()" aria-label="Fechar">×</button></div>
+    <div class="info-box" style="margin-bottom:12px"><span>O filamento é reajustado automaticamente se você mudar as cores ou as gramas.</span></div>
+    <div class="form-group"><label class="form-label">Peça / descrição</label><input class="form-control" id="pe-prod" value="${bstE(String(p.produto).replace('[PERDA] ',''))}"></div>
+    <div class="form-group"><label class="form-label">Cores / filamentos perdidos</label><div id="pe-fils"></div>
+      <button type="button" class="btn" style="font-size:12px;padding:4px 10px" onclick="perdaFil('pe')">+ Adicionar cor</button>
+      <span style="font-size:12px;color:var(--text3);margin-left:8px">Total: <strong id="pe-total" style="color:var(--danger)">0g</strong></span></div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Quantidade tentada</label><input class="form-control" id="pe-qtd" type="number" min="1" value="${p.qtd_tentada||1}"></div>
+      <div class="form-group"><label class="form-label">Tempo perdido (h)</label><input class="form-control" id="pe-tempo" type="number" min="0" step="0.01" value="${p.tempo||0}"></div>
+    </div>
+    <div class="form-group"><label class="form-label">Data da perda</label><input class="form-control" id="pe-data" type="date" value="${p.data||''}"></div>
+    <div class="form-group"><label class="form-label">Motivo</label><input class="form-control" id="pe-motivo" value="${bstE(p.motivo_perda||'')}"></div>
+    <div class="modal-footer"><button class="btn" onclick="closeModalD()">Cancelar</button><button class="btn btn-primary" onclick="saveEditPerdaData(${id})">Salvar</button></div></div></div>`;
+  const rows=perdaRows(p); if(rows.length) rows.forEach(r=>perdaFil('pe',r)); else perdaFil('pe');
+}
+function saveEditPerdaData(id){
+  const p=S.producao.find(x=>x.id===id&&x.perda);if(!p)return;
+  const g=i=>document.getElementById(i)?.value;
+  const rows=perdaLer('pe'); if(!perdaValida(rows))return;
+  perdaRows(p).forEach(r=>reverterFilamento(r.filamento_id,r.gramas));
+  perdaDescontar(rows);
+  Object.assign(p,perdaCampos(rows));
+  p.qtd_tentada=parseInt(g('pe-qtd'))||1; p.tempo=parseFloat(g('pe-tempo'))||0;
+  const nome=(g('pe-prod')||'').trim(); if(nome) p.produto=String(p.produto).startsWith('[PERDA] ')?'[PERDA] '+nome:nome;
+  p.data=g('pe-data')||p.data; p.motivo_perda=(g('pe-motivo')||'').trim()||p.motivo_perda;
+  save();closeModalD();toast('Perda atualizada.');render();
 }
 </script>
 <script src="https://accounts.google.com/gsi/client" async defer onload="gdriveInit()"></script>
