@@ -255,7 +255,7 @@ tr:hover td{background:var(--bg)}
     <div class="sidebar-brand">
       <div class="brand-logo">
         <div class="brand-icon"><i class="ti ti-printer" aria-hidden="true"></i></div>
-        <div><div class="brand-name">Print3D CRM</div><div class="brand-tagline">Atualizado 30/12/26 · v24</div></div>
+        <div><div class="brand-name">Print3D CRM</div><div class="brand-tagline">Atualizado 30/12/26 · v25</div></div>
       </div>
     </div>
     <nav class="sidebar-nav" aria-label="Menu principal">
@@ -4316,12 +4316,12 @@ function renderPrecificacao(){
   <div class="card">
     <div class="card-header">
       <div class="card-title">Banco de dados de precificações</div>
-      <input class="form-control" id="search-prec" placeholder="🔍 Buscar produto..." style="width:200px;font-size:13px" oninput="render()">
+      <input class="form-control" id="search-prec" placeholder="🔍 Produto, cor ou comentário..." style="width:240px;font-size:13px" oninput="render()">
     </div>
     ${db.length===0?`<div class="empty"><i class="ti ti-calculator" aria-hidden="true"></i><p>Nenhuma precificação salva</p><span>Clique em "Calcular" para criar a primeira</span></div>`:`
     <div class="table-wrap"><table>
       <thead><tr>
-        ${thSort('sortPrec','produto','Produto')}
+        ${thSort('sortPrec','produto','Produto')}<th>Material / Cor</th>
         ${thSort('sortPrec','custo_total','Custo total')}
         ${thSort('sortPrec','sug_atacado','Sug. Atacado')}
         ${thSort('sortPrec','sug_varejo','Sug. Varejo')}
@@ -4335,9 +4335,10 @@ function renderPrecificacao(){
       </tr></thead>
       <tbody>${sortArr(db.filter(p=>{
         const q=(document.getElementById('search-prec')?.value||'').toLowerCase();
-        return !q||p.produto.toLowerCase().includes(q);
+        return !q||(p.produto+' '+(p.obs||'')+' '+precFilTexto(p)).toLowerCase().includes(q);
       }), S.sortPrec.col, S.sortPrec.dir).map(p=>`<tr>
-        <td style="font-weight:500"><div style="display:flex;align-items:center;gap:8px">${p.imagem?`<img src="${skuImgSrc(p.imagem)}" style="width:34px;height:34px;border-radius:6px;object-fit:cover">`:''}<div>${p.produto}<div>${skuCell(p.produto)}</div><div style="font-size:11px;font-weight:400;color:var(--text3)">⏱ 1 pç ${p.tempo_hrs||0}h${p.placa?` · 🧩 placa ${p.placa.n} pç ${p.placa.tempo_hrs}h`:''}</div></div></div></td>
+        <td style="font-weight:500"><div style="display:flex;align-items:center;gap:8px">${p.imagem?`<img src="${skuImgSrc(p.imagem)}" style="width:34px;height:34px;border-radius:6px;object-fit:cover">`:''}<div>${p.produto}<div>${skuCell(p.produto)}</div><div style="font-size:11px;font-weight:400;color:var(--text3)">⏱ 1 pç ${p.tempo_hrs||0}h${p.placa?` · 🧩 placa ${p.placa.n} pç ${p.placa.tempo_hrs}h`:''}</div>${precObs(p)}</div></div></td>
+        <td style="min-width:190px">${precFilCell(p)}</td>
         <td>${fmt(p.custo_total)}</td>
         <td style="color:var(--text3)">${fmt(p.sug_atacado)}</td>
         <td style="color:var(--text3)">${fmt(p.sug_varejo)}</td>
@@ -4448,10 +4449,11 @@ function verDetalhes(idx){
           </div>
           <div class="progress"><div class="progress-bar" style="width:${barW(val,p.custo_total)}%;background:${cor}"></div></div>
         </div>`).join('')}
+      ${precObs(p)}
       <div style="border-top:1px solid var(--border);margin-top:12px;padding-top:10px;font-size:12px;color:var(--text3)">
         <div style="display:flex;gap:16px;flex-wrap:wrap">
           <span>🖨 ${p.impressora}</span>
-          <span>🧵 ${p.filamento}</span>
+          <span>🧵 ${precFilTexto(p)||p.filamento}</span>
           <span>⚖ ${p.gramas_gastas}g gastos · ⏱ ${p.tempo_hrs}h impressão</span>
         </div>
       </div>
@@ -4505,7 +4507,7 @@ function editPrec(idx){
     set('pc-taxa',taxa); set('pc-frete',en.frete!=null?en.frete:0);
     set('pc-ma',p.markup_atacado||1.5); set('pc-mv',p.markup_varejo||2.2);
     set('pc-fin-a',p.fin_atacado!==Math.ceil(p.sug_atacado)?p.fin_atacado:''); set('pc-fin-v',p.fin_varejo!==Math.ceil(p.sug_varejo)?p.fin_varejo:'');
-    set('pc-data',p.data||'');
+    set('pc-data',p.data||''); set('pc-obs',p.obs||'');
     if(p.placa){
       g('pc-placa-on').checked=true; set('pc-pn',p.placa.n); set('pc-ptempo',p.placa.tempo_hrs); set('pc-pgr',p.placa.gramas_total);
       set('pc-pfin-a',p.placa.fin_atacado!==Math.ceil(p.placa.sug_atacado)?p.placa.fin_atacado:''); set('pc-pfin-v',p.placa.fin_varejo!==Math.ceil(p.placa.sug_varejo)?p.placa.fin_varejo:'');
@@ -4527,7 +4529,7 @@ function salvarEdicaoPrec(){
   if(document.getElementById('pc-placa-on')?.checked&&!placa){toast('Placa cheia: informe peças por placa (2 ou mais) e o tempo da placa.','err');return;}
   res.id=old.id; res.placa=placa||null;
   res.data=document.getElementById('pc-data')?.value||old.data;
-  res.imagem=PCSKU.img||old.imagem||''; res.sku_prov=skuResolver(res.produto).sku;
+  res.imagem=PCSKU.img||old.imagem||''; res.sku_prov=skuResolver(res.produto).sku; res.obs=(document.getElementById('pc-obs')?.value||'').trim();
   S.db_precificacao[idx]=res;
   // sincroniza preço de venda unitário na Produção e no Estoque do produto
   let n=0;
@@ -4796,6 +4798,7 @@ function openModal_precificacao(){
         <div id="pc-sim-out" style="font-size:12px;margin-top:8px"></div>
       </div>
       <div class="form-group" style="margin-top:12px"><label class="form-label">Data da precificação / contratação</label><input class="form-control" id="pc-data" type="date" value="${todayISO()}"><div class="form-hint">Altere se o produto foi contratado em outra data. Dá para mudar depois em ✏️ Editar.</div></div>
+      <div class="form-group"><label class="form-label">Comentários</label><textarea class="form-control" id="pc-obs" rows="3" placeholder="Ex.: cliente, pedido, detalhes de personalização..."></textarea></div>
       <div id="prec-preview" style="display:none;margin-top:12px;background:var(--accent-bg);border-radius:var(--radius);padding:10px;font-size:12px"></div>
       <div class="modal-footer" style="flex-wrap:wrap"><button class="btn" onclick="closeModalD()">Cancelar</button><button class="btn" onclick="salvarPrecificacao()"><i class="ti ti-device-floppy" style="font-size:13px" aria-hidden="true"></i>Só salvar precificação</button><button class="btn btn-primary" onclick="salvarPrecificacao(true)"><i class="ti ti-calendar-plus" style="font-size:13px" aria-hidden="true"></i>Salvar e agendar</button></div>
     </div></div>`;
@@ -4993,6 +4996,7 @@ function salvarPrecificacao(agendar){
   res.placa=buildPlacaPrec(inp)||null;
   if(document.getElementById('pc-placa-on')?.checked&&!res.placa){toast('Placa cheia: informe peças por placa (2 ou mais) e o tempo da placa.','err');return;}
   res.data=document.getElementById('pc-data')?.value||res.data;
+  res.obs=(document.getElementById('pc-obs')?.value||'').trim();
   S.db_precificacao.push(res);
   save();
   toast(`Preço calculado! Atacado: ${fmt(res.fin_atacado)} | Varejo: ${fmt(res.fin_varejo)}`);
@@ -6453,7 +6457,7 @@ if(window.caches && caches.keys){
 
 (function(){try{let tinha=false;try{tinha=!!localStorage.getItem('p3d_v2');}catch(e){}const mudou=skuMigrar();if(tinha&&mudou){try{localStorage.setItem('p3d_v2',JSON.stringify(S));}catch(e){}}}catch(e){console.warn('SKU:',e);}})();
 document.getElementById('mob-date').textContent=todayLong();
-render();
+try{render();}catch(e){console.warn(e);} // redesenhado no fim, depois que todos os módulos carregam
 try{prIniciar();}catch(e){console.warn(e);}
 </script>
 <script>
@@ -6793,6 +6797,28 @@ function saveEditPerdaData(id){
   save();closeModalD();toast('Perda atualizada.');render();
 }
 </script>
+<script>
+// ═══ v25 · PRECIFICAÇÃO: filamentos visíveis (como na Produção) e comentários ═══
+function precFilLinhas(p){ return lpFilPorPeca(p,'peca').map(r=>({f:S.filamentos.find(x=>x.id===r.filamento_id),g:+(+r.gramas||0).toFixed(2)})).filter(x=>x.f); }
+function precFilTexto(p){
+  const l=precFilLinhas(p);
+  if(l.length) return l.map(x=>`${x.f.tipo} ${x.f.cor} (${x.g}g)`).join(' + ');
+  // precificações antigas: só guardaram a descrição e o total de gramas
+  const g=+(+(p.gramas_gastas||p.peso_gr)||0).toFixed(2);
+  return p.filamento?`${p.filamento}${g?` (${g}g)`:''}`:'';
+}
+function precFilCell(p){
+  const l=precFilLinhas(p);
+  if(!l.length) return p.filamento?`${matBadge(p.filamento.split(' ')[0])} <span style="color:var(--text3);font-size:12px">${precFilTexto(p)}</span>`:'<span style="color:var(--text3)">—</span>';
+  return `${l.map(x=>matBadge(x.f.tipo)).join(' ')} <span style="color:var(--text3);font-size:12px">${precFilTexto(p)}</span>`;
+}
+function precObs(p){
+  if(!p.obs) return '';
+  const t=String(p.obs).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  return `<div style="font-size:11px;font-weight:400;color:var(--warning);white-space:pre-wrap;max-width:320px;margin-top:2px">💬 ${t}</div>`;
+}
+</script>
+<script>render(); // primeira tela já com todos os módulos definidos</script>
 <script src="https://accounts.google.com/gsi/client" async defer onload="gdriveInit()"></script>
 </body>
 </html>
