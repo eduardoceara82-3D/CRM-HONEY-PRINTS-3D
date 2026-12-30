@@ -255,7 +255,7 @@ tr:hover td{background:var(--bg)}
     <div class="sidebar-brand">
       <div class="brand-logo">
         <div class="brand-icon"><i class="ti ti-printer" aria-hidden="true"></i></div>
-        <div><div class="brand-name">Print3D CRM</div><div class="brand-tagline">Atualizado 30/12/26 · v26</div></div>
+        <div><div class="brand-name">Print3D CRM</div><div class="brand-tagline">Atualizado 30/12/26 · v28</div></div>
       </div>
     </div>
     <nav class="sidebar-nav" aria-label="Menu principal">
@@ -2408,7 +2408,7 @@ function renderMateriais(filtro){
     <button class="btn" onclick="abrirConferenciaGramas()" title="Compara o peso cadastrado com o consumo da produção e com o AMS"><i class="ti ti-scale" style="font-size:13px" aria-hidden="true"></i>Conferir gramaturas</button>
     <button class="btn btn-primary" onclick="openModal('filamento')"><i class="ti ti-plus" style="font-size:13px" aria-hidden="true"></i>Nova bobina</button>
   </div>
-  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(235px,1fr));gap:14px;margin-bottom:16px">${lista.map(x=>filCardHtml(x.f)).join('')}</div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(235px,1fr));gap:14px;margin-bottom:16px">${filtro==='Todos'&&!q?filMediaCartao():''}${lista.map(x=>filCardHtml(x.f)).join('')}</div>
   ${lista.length===0?`<div class="empty"><i class="ti ti-cylinder" aria-hidden="true"></i><p>Nenhuma bobina ${filtro!=='Todos'?'do tipo '+filtro:''} encontrada</p></div>`:''}
   <div style="background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:14px 18px;display:flex;gap:26px;align-items:center;flex-wrap:wrap">
     <div><div style="font-size:11px;color:var(--text3)">Total no estoque</div><div style="font-size:20px;font-weight:800">${g(totalRest)} g</div></div>
@@ -4194,7 +4194,7 @@ S.nextPrecId = S.nextPrecId || 500;
 
 function calcPreco(inp) {
   const imp = S.impressoras.find(i=>i.id===inp.impressora_id)||S.impressoras[0];
-  const fil = S.filamentos.find(f=>f.id===inp.filamento_id)||S.filamentos[0];
+  const fil = filById(inp.filamento_id)||S.filamentos[0];
   if(!imp||!fil) return null;
 
   const tempo = inp.tempo_hrs || 1;
@@ -4339,6 +4339,50 @@ function precCorrigir(){
   const ids=new Set([...document.querySelectorAll('.pv-chk:checked')].map(e=>+e.value));
   let n=0; precDivergentes().forEach(({p,certo})=>{ if(ids.has(p.id)){ p.preco_venda=certo; n++; } });
   save(); closeModalD(); toast(`${n} preço(s) corrigido(s).`); render();
+}
+// ═══ v27 · FILAMENTO MÉDIO: preço médio de todas as bobinas cadastradas, sempre atualizado ═══
+var FIL_MEDIA=-99;
+function filMedia(){
+  const l=(S.filamentos||[]).filter(f=>f.preco>0);
+  const kg=l.length?l.reduce((a,f)=>a+f.preco/(f.peso_total||1000)*1000,0)/l.length:0;
+  return {id:FIL_MEDIA,tipo:'MÉDIA',cor:'FILAMENTO MÉDIO',marca:`média de ${l.length} bobinas`,preco:+kg.toFixed(2),peso_total:1000,n:l.length};
+}
+function filById(id){ return id===FIL_MEDIA?filMedia():S.filamentos.find(f=>f.id===id); }
+function filMediaCartao(){
+  const m=filMedia(); if(!m.n) return '';
+  return `<div style="background:var(--surface);border:1px dashed var(--accent-text);border-radius:14px;padding:16px">
+    <div style="font-weight:800;font-size:15px">🎨 Filamento Médio</div>
+    <div style="font-size:12px;color:var(--text3);margin-top:2px">Média de ${m.n} bobinas cadastradas</div>
+    <div style="font-size:26px;font-weight:800;color:var(--accent-text);margin-top:14px">${fmt(m.preco)}<span style="font-size:13px;color:var(--text3)">/kg</span></div>
+    <div style="font-size:12px;color:var(--text3);margin-top:10px">Para orçar antes de saber a cor. Atualiza sozinho a cada bobina cadastrada ou alterada. Não tem estoque: ao lançar a produção você escolhe a bobina real.</div></div>`;
+}
+// Na hora de lançar: linhas de filamento médio precisam de uma bobina real
+function filMediaTrocaHtml(p){
+  const l=lpFilPorPeca(p,'peca').filter(r=>r.filamento_id===FIL_MEDIA); if(!l.length) return '';
+  const opts=S.filamentos.map(f=>`<option value="${f.id}">${f.tipo} ${f.cor} — ${f.marca} (${f.peso_restante}g)</option>`).join('');
+  return `<div style="border:1px solid var(--warning);border-radius:var(--radius);padding:10px;margin-bottom:12px">
+    <div style="font-size:13px;font-weight:600;margin-bottom:6px">🎨 Qual bobina vai ser usada de verdade?</div>
+    ${l.map(r=>`<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><span style="font-size:12px;white-space:nowrap">Média ${+r.gramas.toFixed(2)}g/pç →</span><select class="form-control lp-media" onchange="filMediaResumo()"><option value="">Selecione a bobina...</option>${opts}</select></div>`).join('')}
+    <div id="lp-media-resumo" style="font-size:12px;color:var(--text2);margin:4px 0 8px">Escolha a cor que o cliente pediu em cada linha.</div>
+    <label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;font-weight:600;cursor:pointer"><input type="checkbox" id="lp-media-ok" disabled style="width:17px;height:17px;margin-top:1px"><span>Confirmo a troca do filamento genérico pela cor que o cliente escolheu <span style="color:var(--danger,#FF5A5F)">*</span></span></label>
+    <div class="form-hint">Obrigatório para lançar. O preço combinado com o cliente não muda.</div></div>`;
+}
+function filMediaResumo(){
+  const sel=[...document.querySelectorAll('.lp-media')], ok=document.getElementById('lp-media-ok'), r=document.getElementById('lp-media-resumo'); if(!ok) return;
+  const todas=sel.every(s=>s.value);
+  ok.checked=false; ok.disabled=!todas; // qualquer troca de bobina pede nova confirmação
+  if(r) r.innerHTML=todas?'Genérico → '+sel.map(s=>{const f=filById(+s.value);return `<strong>${f.tipo} ${f.cor}</strong> (${f.marca})`;}).join(' + '):'Escolha a cor que o cliente pediu em cada linha.';
+}
+function filMediaTrocar(rows){
+  if(!rows.some(r=>r.filamento_id===FIL_MEDIA)) return rows;
+  if(!document.getElementById('lp-media-ok')?.checked) return null;
+  const sel=[...document.querySelectorAll('.lp-media')]; let k=0; const soma={};
+  for(const r of rows){
+    const id=r.filamento_id===FIL_MEDIA?parseInt(sel[k++]?.value):r.filamento_id;
+    if(!id) return null;
+    soma[id]=+((soma[id]||0)+r.gramas).toFixed(4);
+  }
+  return Object.entries(soma).map(([id,gramas])=>({filamento_id:+id,gramas}));
 }
 // ─ RENDER PRECIFICAÇÃO ─
 function renderPrecificacao(){
@@ -4948,7 +4992,8 @@ function addPrecFilRow(){
   const container = document.getElementById('prec-fil-rows');
   if(!container) return;
   const rid = _precFilRowId++;
-  const opts = S.filamentos.map(f=>`<option value="${f.id}">${f.tipo} ${f.cor} — ${f.marca} (R$${f.preco.toFixed(2)}/kg)</option>`).join('');
+  const m=filMedia();
+  const opts = (m.n?`<option value="${FIL_MEDIA}">🎨 FILAMENTO MÉDIO — ${m.marca} (R$${m.preco.toFixed(2)}/kg)</option>`:'') + S.filamentos.map(f=>`<option value="${f.id}">${f.tipo} ${f.cor} — ${f.marca} (R$${f.preco.toFixed(2)}/kg)</option>`).join('');
   const div = document.createElement('div');
   div.id = `prf-row-${rid}`;
   div.style.cssText = 'display:grid;grid-template-columns:1fr 110px 32px;gap:6px;align-items:center;margin-bottom:6px';
@@ -4997,7 +5042,7 @@ function buildPrecInput(){
   let custoMaterialTotal = 0;
   let filamento_id_principal = S.filamentos[0]?.id;
   filRows.forEach(r => {
-    const f = S.filamentos.find(x=>x.id===r.filamento_id);
+    const f = filById(r.filamento_id);
     if(f){
       totalGramas += r.gramas;
       custoMaterialTotal += r.gramas * (f.preco / f.peso_total);
@@ -5070,6 +5115,7 @@ function abrirLancarProducao(idx,agendar){
         <div class="form-group" id="lp-vend-box" style="display:${agendar?'block':'none'}"><label class="form-label">Quantidade vendida / do pedido</label><input class="form-control" id="lp-vend" type="number" value="1" min="0" step="1" oninput="this.dataset.m=1;lpAtualizarValor(${idx});agPrevia(${idx})"><div class="form-hint">O que não for vendido fica no Estoque.</div></div>
       </div>
       <div id="lp-resumo" style="background:var(--accent-bg);border-radius:var(--radius);padding:8px 10px;font-size:12px;margin-bottom:12px"></div>
+      ${filMediaTrocaHtml(p)}
       <div class="form-group"><label class="form-label">Data do lançamento (contratação do pedido)</label><input class="form-control" id="lp-data" type="date" value="${agDataLocal(new Date())}"></div>
       <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;margin:14px 0 10px;cursor:pointer">
         <input type="checkbox" id="lp-agendar" ${agendar?'checked':''} onchange="agAlternar(${idx})" style="width:16px;height:16px">
@@ -5186,6 +5232,9 @@ function confirmarLancarProducao(idx){
   }
 
   if(filRows.length===0){toast('Esta precificação não tem filamento associado — lance manualmente em Produção.','err');return;}
+
+  filRows=filMediaTrocar(filRows);
+  if(!filRows){toast('Escolha a cor do cliente e marque a confirmação da troca do filamento genérico.','err');return;}
 
   // Verifica estoque de filamento suficiente
   for(const r of filRows){
@@ -6843,7 +6892,7 @@ function saveEditPerdaData(id){
 </script>
 <script>
 // ═══ v25 · PRECIFICAÇÃO: filamentos visíveis (como na Produção) e comentários ═══
-function precFilLinhas(p){ return lpFilPorPeca(p,'peca').map(r=>({f:S.filamentos.find(x=>x.id===r.filamento_id),g:+(+r.gramas||0).toFixed(2)})).filter(x=>x.f); }
+function precFilLinhas(p){ return lpFilPorPeca(p,'peca').map(r=>({f:filById(r.filamento_id),g:+(+r.gramas||0).toFixed(2)})).filter(x=>x.f); }
 function precFilTexto(p){
   const l=precFilLinhas(p);
   if(l.length) return l.map(x=>`${x.f.tipo} ${x.f.cor} (${x.g}g)`).join(' + ');
